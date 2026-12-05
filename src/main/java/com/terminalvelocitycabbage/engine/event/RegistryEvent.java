@@ -1,18 +1,29 @@
 package com.terminalvelocitycabbage.engine.event;
 
 import com.terminalvelocitycabbage.engine.debug.Log;
-import com.terminalvelocitycabbage.engine.registry.Identifiable;
-import com.terminalvelocitycabbage.engine.registry.Identifier;
-import com.terminalvelocitycabbage.engine.registry.Registry;
-import com.terminalvelocitycabbage.engine.registry.RegistryPair;
+import com.terminalvelocitycabbage.engine.registry.*;
 
 public class RegistryEvent<T> extends Event {
 
+    Register<T> register;
     Registry<T> registry;
 
     public RegistryEvent(Identifier name, Registry<T> registry) {
         super(name);
         this.registry = registry;
+    }
+
+    public RegistryEvent(Identifier name, Register<T> register) {
+        super(name);
+        this.register = register;
+        this.registry = register.getRegistry();
+    }
+
+    public Registry<T> executeRegister() {
+        if (register == null)
+            throw new RuntimeException("This event was not created with a register, and thus can't be executed.");
+        register.register(this);
+        return registry;
     }
 
     public RegistryPair<T> register(Identifier identifier, T item) {
