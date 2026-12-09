@@ -2,13 +2,13 @@ package com.terminalvelocitycabbage.engine.scheduler;
 
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
-import com.terminalvelocitycabbage.engine.util.touples.Triplet;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -16,39 +16,39 @@ public class Scheduler {
 
     public static Identifier DEFAULT_ASYNC_POOL;
 
-    private final Map<Identifier, Triplet<Integer, Integer, ExecutorService>> executor; //Current, Max, Service
+    private final Map<Identifier, Pool> executor;
     private final Queue<Runnable> mainThreadTasks;
     private final PriorityQueue<ScheduledTask> scheduledTasks;
 
     public Scheduler(Identifier defaultAsyncPoolIdentifier, int defaultPoolThreads) {
         DEFAULT_ASYNC_POOL = defaultAsyncPoolIdentifier;
         this.executor = new HashMap<>();
-        executor.put(DEFAULT_ASYNC_POOL, new Triplet<>(0, defaultPoolThreads, Executors.newFixedThreadPool(defaultPoolThreads)));
+        registerPool(DEFAULT_ASYNC_POOL, defaultPoolThreads);
         this.mainThreadTasks = new ConcurrentLinkedQueue<>();
         this.scheduledTasks = new PriorityQueue<>(Comparator.comparingLong(t -> t.nextRun));
     }
 
     public Identifier registerPool(Identifier identifier, int threads) {
-        executor.put(identifier, new Triplet<>(0, threads, Executors.newFixedThreadPool(threads)));
+        executor.put(identifier, new Pool(new Semaphore(threads), Executors.newFixedThreadPool(threads)));
         return identifier;
     }
 
-    private int getRemainingThreadsForPool(Identifier identifier) {
+    //Runs work on the pool if a thread slot is free, returning null otherwise
+    private FutureTask<Void> submit(Identifier identifier, Runnable work) {
         var pool = executor.get(identifier);
-        return pool.getValue1() - pool.getValue0();
+        if (!pool.slots().tryAcquire()) return null;
+        var task = new FutureTask<Void>(work, null) {
+            //Called exactly once on completion, failure or cancellation, so each slot is released exactly once
+            @Override
+            protected void done() {
+                pool.slots().release();
+            }
+        };
+        pool.service().execute(task);
+        return task;
     }
 
-    private ExecutorService getExecutorForPool(Identifier identifier) {
-        return executor.get(identifier).getValue2();
-    }
-
-    private void incrementCurrentThreadsForPool(Identifier identifier) {
-        executor.get(identifier).setValue0(executor.get(identifier).getValue0() + 1);
-    }
-
-    private void decrementCurrentThreadsForPool(Identifier identifier) {
-        executor.get(identifier).setValue0(executor.get(identifier).getValue0() - 1);
-    }
+    private record Pool(Semaphore slots, ExecutorService service) { }
 
     /**
      * @param asyncWork The Runnable, which should be executed off the main thread
@@ -105,13 +105,7 @@ public class Scheduler {
     public TaskHandle scheduleAsyncTask(Identifier pool, Runnable asyncWork, long timeoutMillis, Runnable onTimeout) {
         AsyncTaskHandle<Void> handle = new AsyncTaskHandle<>(null);
 
-        if (!(getRemainingThreadsForPool(pool) > 0)) {
-            return null;
-        } else {
-            incrementCurrentThreadsForPool(pool);
-        }
-
-        Future<?> future = getExecutorForPool(pool).submit(() -> {
+        var future = submit(pool, () -> {
             try {
                 if (!handle.isCancelled()) {
                     asyncWork.run();
@@ -121,6 +115,7 @@ public class Scheduler {
                 Log.crash("Exception occurred while running async task", e);
             }
         });
+        if (future == null) return null;
 
         handle.setFuture(future);
 
@@ -128,7 +123,6 @@ public class Scheduler {
             scheduleDelayedTask(() -> {
                 if (!handle.isDone() && !handle.isCancelled()) {
                     handle.cancel();
-                    decrementCurrentThreadsForPool(pool);
                     if (onTimeout != null) {
                         onTimeout.run();
                     }
@@ -208,18 +202,11 @@ public class Scheduler {
 
         AsyncTaskHandle<T> handle = new AsyncTaskHandle<>(null);
 
-        if (!(getRemainingThreadsForPool(pool) > 0)) {
-            return null;
-        } else {
-            incrementCurrentThreadsForPool(pool);
-        }
-
-        Future<?> future = getExecutorForPool(pool).submit(() -> {
+        var future = submit(pool, () -> {
             try {
                 if (handle.isCancelled()) return;
                 T result = asyncWork.get();
                 if (onComplete != null && !handle.isCancelled()) {
-                    decrementCurrentThreadsForPool(pool);
                     mainThreadTasks.add(() -> {
                         if (!handle.isCancelled()) {
                             onComplete.accept(result);
@@ -231,6 +218,7 @@ public class Scheduler {
                 Log.crash("Exception occurred while running async task", e);
             }
         });
+        if (future == null) return null;
 
         handle.setFuture(future);
 
@@ -239,7 +227,6 @@ public class Scheduler {
             scheduleDelayedTask(() -> {
                 if (handle.isDone() || handle.isCancelled()) return;
                 handle.cancel();
-                decrementCurrentThreadsForPool(pool);
                 if (onTimeout != null) onTimeout.run();
             }, timeoutMillis);
         }
@@ -299,7 +286,7 @@ public class Scheduler {
 
     public void shutdown() {
         executor.forEach((identifier, pool) -> {
-            pool.getValue2().shutdown();
+            pool.service().shutdown();
         });
     }
 }

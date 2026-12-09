@@ -285,4 +285,18 @@ public class SchedulerTest {
         assertNull(task2);
     }
 
+    @Test
+    void testPoolSlotsAreReleased() throws InterruptedException {
+
+        Identifier pool = scheduler.registerPool(new Identifier(TEST_NAMESPACE, "pool", "customPool"), 1);
+
+        //A finished Runnable task must free its slot for the next one
+        for (int i = 0; i < 3; i++) {
+            var task = scheduler.scheduleAsyncTask(pool, () -> { });
+            assertNotNull(task);
+            while (!task.isDone()) Thread.sleep(1);
+            Thread.sleep(10);
+        }
+    }
+
 }
