@@ -27,14 +27,15 @@ public abstract class Texture {
                 IntBuffer comp = stack.mallocInt(1);
 
                 //Load the image from the resource manager to a bytebuffer and error if it doesn't work
-                ByteBuffer imageBuffer = stbi_load_from_memory(textureResource.asByteBuffer(), w, h, comp, 0);
+                //Always decode to RGBA: GL upload and atlas packing assume 4 bytes per pixel, whatever the source format (palette, grey, RGB)
+                ByteBuffer imageBuffer = stbi_load_from_memory(textureResource.asByteBuffer(), w, h, comp, 4);
                 if (imageBuffer == null) Log.crash("Error loading texture: " + textureIdentifier + "\n" + stbi_failure_reason());
 
                 //Assign the attributes of this texture for verification
                 assert imageBuffer != null;
                 var width = w.get(0);
                 var height = h.get(0);
-                var components = comp.get(0);
+                var components = 4; //comp holds the source file's channel count, not the decoded buffer's
 
                 //Textures need to be in a size multiple of 2, so make sure this one is
                 if (width % 2 != 0 || height % 2 != 0) {
