@@ -76,6 +76,15 @@ public class Vertex {
     }
 
     /**
+     * @param ambientOcclusion light reaching this vertex, from 0 (fully occluded) to 1 (open)
+     * @return This vertex with the updated ambient occlusion data
+     */
+    public Vertex setAmbientOcclusion(float ambientOcclusion) {
+        data[format.getOffset(VertexAttribute.AMBIENT_OCCLUSION)] = ambientOcclusion;
+        return this;
+    }
+
+    /**
      * @return This vertex with the updated bone index data
      */
     public Vertex setBoneIndex(int index) {

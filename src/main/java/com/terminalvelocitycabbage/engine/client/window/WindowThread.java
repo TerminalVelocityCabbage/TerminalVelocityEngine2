@@ -50,6 +50,8 @@ public class WindowThread extends Thread {
             ClientBase.getInstance().setNvgContext(nvg);
 
             glEnable(GL_DEPTH_TEST);
+            //Skip back faces (GL defaults: cull GL_BACK, CCW is front), matching the state UIRenderNode restores
+            glEnable(GL_CULL_FACE);
 
             //Turn on vsync
             //TODO swap this out for a window config apply() && Verify that bgfx may take care of this instead
