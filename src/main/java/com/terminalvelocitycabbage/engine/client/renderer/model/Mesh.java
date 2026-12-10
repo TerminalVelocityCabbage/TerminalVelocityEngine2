@@ -5,9 +5,7 @@ import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexFormat;
 import com.terminalvelocitycabbage.engine.client.renderer.materials.Atlas;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
-import com.terminalvelocitycabbage.engine.util.ArrayUtils;
 import org.joml.Vector2f;
-import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
 import java.io.FileNotFoundException;
@@ -15,7 +13,6 @@ import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL15.*;
@@ -23,22 +20,35 @@ import static org.lwjgl.opengl.GL30.*;
 
 public class Mesh {
 
-    private final Vertex[] vertices;
-    private final int[] indices;
+    //Interleaved vertex data, format.getNumComponents() floats per vertex in the format's attribute order
+    private float[] data;
+    private int[] indices;
+    //Kept apart from the arrays so rendering still works once they are released
+    private final int numVertices;
+    private final int numIndices;
     VertexFormat format;
     private int vaoId;
-    private List<Integer> vboIdList;
+    private int vboId;
+    private int eboId;
     boolean initialized = false;
+    private boolean releaseDataOnInit = false;
 
     public Mesh(VertexFormat format, Vertex[] vertices, int[] indices) {
-        //Make sure that all vertices have enough values for the specified format
-        for (Vertex vertex : vertices) {
-            if (format.getNumComponents() != vertex.getData().length) Log.crash("Vertex data does not match specified mesh format");
-        }
+        this(format, flatten(format, vertices), indices);
+    }
 
+    /**
+     * @param format The format of the vertex data
+     * @param data Interleaved vertex data, {@link VertexFormat#getNumComponents()} floats per vertex in the format's attribute order
+     * @param indices Triangle indices into the vertices
+     */
+    public Mesh(VertexFormat format, float[] data, int[] indices) {
+        if (data.length % format.getNumComponents() != 0) Log.crash("Vertex data does not match specified mesh format");
         this.format = format;
-        this.vertices = vertices;
+        this.data = data;
         this.indices = indices;
+        this.numVertices = data.length / format.getNumComponents();
+        this.numIndices = indices.length;
     }
 
     public Mesh(VertexFormat format, DataMesh dataMesh) {
@@ -46,20 +56,26 @@ public class Mesh {
     }
 
     public Mesh(Mesh mesh) {
-        this.vertices = new Vertex[mesh.vertices.length];
-        for (int i = 0; i < mesh.vertices.length; i++) {
-            this.vertices[i] = new Vertex(mesh.vertices[i]);
+        this(mesh.format, mesh.requireData().clone(), mesh.indices.clone());
+    }
+
+    //Make sure that all vertices have enough values for the specified format, then lay them out back to back
+    private static float[] flatten(VertexFormat format, Vertex[] vertices) {
+        int components = format.getNumComponents();
+        float[] data = new float[vertices.length * components];
+        for (int i = 0; i < vertices.length; i++) {
+            if (vertices[i].getData().length != components) Log.crash("Vertex data does not match specified mesh format");
+            System.arraycopy(vertices[i].getData(), 0, data, i * components, components);
         }
-        this.indices = mesh.indices.clone();
-        this.format = mesh.format;
+        return data;
     }
 
     public static Mesh of(List<Mesh> meshes) {
 
         //Verify all meshes have the same vertex format before merging data
         VertexFormat format1 = null;
-        //While we're at it track vertex and index counts for later use IF it makes it past this point
-        int vertexCount = 0;
+        //While we're at it track data and index counts for later use IF it makes it past this point
+        int dataCount = 0;
         int indicesCount = 0;
         for (Mesh mesh : meshes) {
             if (format1 != null) {
@@ -67,30 +83,38 @@ public class Mesh {
                     Log.crash("Tried to construct a mesh with mismatched formats: " + format1 + ", " + mesh.getFormat());
                 }
             }
-            vertexCount += mesh.getNumVertices();
+            dataCount += mesh.requireData().length;
             indicesCount += mesh.getNumIndices();
             format1 = mesh.getFormat();
         }
 
         //Combine all vertex data and index data
-        Vertex[] vertices = new Vertex[vertexCount];
+        float[] data = new float[dataCount];
         int[] indices = new int[indicesCount];
+        int dataIndex = 0;
         int meshIndex = 0;
-        int vertexIndex = 0;
         int indexOffset = 0;
         for (Mesh mesh : meshes) {
             for (int index : mesh.indices) {
                 indices[meshIndex] = index + indexOffset;
                 meshIndex++;
             }
-            for (Vertex vertex : mesh.vertices) {
-                vertices[vertexIndex] = vertex;
-                vertexIndex++;
-            }
+            System.arraycopy(mesh.data, 0, data, dataIndex, mesh.data.length);
+            dataIndex += mesh.data.length;
             indexOffset += mesh.getNumVertices();
         }
 
-        return new Mesh(format1, vertices, indices);
+        return new Mesh(format1, data, indices);
+    }
+
+    /**
+     * Frees this mesh's CPU-side vertex and index data once {@link #init()} has uploaded it, for meshes that are only rendered
+     * afterwards. Copying, merging, reading or transforming the data after that point is an error.
+     * @return This mesh
+     */
+    public Mesh releaseDataOnInit() {
+        releaseDataOnInit = true;
+        return this;
     }
 
     /**
@@ -99,49 +123,40 @@ public class Mesh {
     public void init() {
 
         //Just in case it makes it to this point (it shouldn't)
-        if (vertices.length == 0) {
+        if (numVertices == 0) {
             Log.error("Tried to initialize an empty mesh.");
             return;
         }
 
-        vboIdList = new ArrayList<>();
-
         vaoId = glGenVertexArrays();
         glBindVertexArray(vaoId);
 
-        int vboId;
+        //Upload the interleaved vertex data as one buffer
+        vboId = glGenBuffers();
+        FloatBuffer dataBuffer = MemoryUtil.memAllocFloat(data.length);
+        try {
+            dataBuffer.put(0, data);
+            glBindBuffer(GL_ARRAY_BUFFER, vboId);
+            glBufferData(GL_ARRAY_BUFFER, dataBuffer, GL_STATIC_DRAW);
+        } finally {
+            MemoryUtil.memFree(dataBuffer);
+        }
 
-        //Create attribute vbos and upload the data from the mesh
+        //Point each attribute at its slice of every vertex; all attribute data is stored as floats
+        int strideBytes = format.getNumComponents() * Float.BYTES;
         int attributeIndex = 0;
-        //Loop through all the attributes for the format of this mesh
         for (VertexAttribute attribute : format.getAttributes()) {
-            //Create a vbo for this attribute data
-            vboId = glGenBuffers();
-            vboIdList.add(vboId);
-            //Get the attribute data from this mesh
-            var attributeData = getDataOfType(attribute);
-            FloatBuffer attributeBuffer = MemoryUtil.memCallocFloat(attributeData.length);
-            try {
-                attributeBuffer.put(0, attributeData);
-                //Upload this data to OpenGL
-                glBindBuffer(GL_ARRAY_BUFFER, vboId);
-                glBufferData(GL_ARRAY_BUFFER, attributeBuffer, GL_STATIC_DRAW);
-                glEnableVertexAttribArray(attributeIndex);
-                glVertexAttribPointer(attributeIndex, attribute.getNumComponents(), GL_FLOAT, attribute.isNormalized(), 0, 0);
-            } finally {
-                MemoryUtil.memFree(attributeBuffer);
-            }
+            glEnableVertexAttribArray(attributeIndex);
+            glVertexAttribPointer(attributeIndex, attribute.getNumComponents(), GL_FLOAT, attribute.isNormalized(), strideBytes, (long) format.getOffset(attribute) * Float.BYTES);
             attributeIndex++;
         }
 
-        //Create the index buffers for mesh rendering
-        vboId = glGenBuffers();
-        //Upload the data to the buffer and opengl
-        vboIdList.add(vboId);
+        //Create the index buffer for mesh rendering
+        eboId = glGenBuffers();
         IntBuffer indicesBuffer = MemoryUtil.memAllocInt(indices.length);
         try {
             indicesBuffer.put(0, indices);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vboId);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, eboId);
             glBufferData(GL_ELEMENT_ARRAY_BUFFER, indicesBuffer, GL_STATIC_DRAW);
         } finally {
             MemoryUtil.memFree(indicesBuffer);
@@ -151,6 +166,12 @@ public class Mesh {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindVertexArray(0);
 
+        //The GPU holds its own copy now
+        if (releaseDataOnInit) {
+            data = null;
+            indices = null;
+        }
+
         //Mark this mesh as initialized, so we don't have to do this twice
         initialized = true;
     }
@@ -159,7 +180,7 @@ public class Mesh {
      * Renders this mesh
      */
     public void render() {
-        if (vertices.length == 0) return;
+        if (numVertices == 0) return;
         bind();
         draw();
     }
@@ -168,7 +189,7 @@ public class Mesh {
      * Binds this mesh's VAO for rendering
      */
     public void bind() {
-        if (vertices.length == 0) return;
+        if (numVertices == 0) return;
         if (!isInitialized()) init();
         glBindVertexArray(getVaoId());
     }
@@ -178,42 +199,27 @@ public class Mesh {
      * Use this if the VAO is already bound.
      */
     public void draw() {
-        if (vertices.length == 0) return;
+        if (numVertices == 0) return;
         if (!isInitialized()) init();
         glDrawElements(GL_TRIANGLES, getNumIndices(), GL_UNSIGNED_INT, 0);
     }
 
-    /**
-     * @param element The vertex element that you want the data for from this mesh
-     * @return a float array of the mesh data
-     */
-    private float[] getDataOfType(VertexAttribute element) {
-        List<float[]> vertices = new ArrayList<>();
-        for (Vertex vertex : this.vertices) {
-            vertices.add(vertex.getSubData(element));
-        }
-        return ArrayUtils.combineFloatArrays(vertices);
+    //The vertex data, or a crash if it was released after upload
+    private float[] requireData() {
+        if (data == null) Log.crash("Tried to use the data of a mesh that released it after init");
+        return data;
     }
 
     public float[] getVertexData() {
-        List<Float> data = new ArrayList<>();
-        for (Vertex vertex : this.vertices) {
-            for (float value : vertex.getData()) {
-                data.add(value);
-            }
-        }
-        var floatData = new float[data.size()];
-        for (int i = 0; i < data.size(); i++) {
-            floatData[i] = data.get(i);
-        }
-        return floatData;
+        return requireData().clone();
     }
 
     /**
      * cleans up all the buffers and releases them
      */
     public void cleanup() {
-        vboIdList.forEach(GL30::glDeleteBuffers);
+        glDeleteBuffers(vboId);
+        glDeleteBuffers(eboId);
         glDeleteVertexArrays(getVaoId());
     }
 
@@ -221,14 +227,14 @@ public class Mesh {
      * @return The number of vertices that this mesh has
      */
     public int getNumVertices() {
-        return vertices.length;
+        return numVertices;
     }
 
     /**
      * @return The length of the index array
      */
     public int getNumIndices() {
-        return indices.length;
+        return numIndices;
     }
 
     /**
@@ -258,12 +264,13 @@ public class Mesh {
      * @param textureIdentifier The texture that the UVs were originally intended for
      */
     public void transformUVsByAtlas(Atlas atlas, Identifier textureIdentifier) {
-        for (Vertex vertex : vertices) {
-            float[] data = vertex.getSubData(VertexAttribute.UV);
-            for (int i = 0; i < data.length; i+=2) {
-                var newUV = atlas.getTextureUVFromModelUV(textureIdentifier, new Vector2f(data[i], data[i+1]));
-                vertex.setUV(newUV.x, newUV.y);
-            }
+        int components = format.getNumComponents();
+        int uv = format.getOffset(VertexAttribute.UV);
+        float[] data = requireData();
+        for (int i = uv; i < data.length; i += components) {
+            var newUV = atlas.getTextureUVFromModelUV(textureIdentifier, new Vector2f(data[i], data[i + 1]));
+            data[i] = newUV.x;
+            data[i + 1] = newUV.y;
         }
     }
 
@@ -271,7 +278,7 @@ public class Mesh {
         try (PrintStream stream = new PrintStream(new FileOutputStream("./dump.obj"))) {
 
             int stride = this.format.getNumComponents();
-            float[] vertex = getVertexData();
+            float[] vertex = requireData();
             int[] index = indices;
 
             int pos = this.format.getOffset(VertexAttribute.XYZ_POSITION);
