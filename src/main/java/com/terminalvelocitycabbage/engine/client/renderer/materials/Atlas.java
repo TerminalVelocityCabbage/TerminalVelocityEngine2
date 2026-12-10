@@ -268,7 +268,7 @@ public class Atlas extends Texture {
 
     /**
      * @return Every texture's region of this atlas in UV space as (u, v, width, height), 4 floats per texture in index order.
-     * Laid out as a std140 vec4 array, ready to upload to a {@link com.terminalvelocitycabbage.engine.client.renderer.shader.UniformBuffer}
+     * Ready to upload to a {@link TextureBuffer} or a std140 vec4 array in a uniform buffer
      */
     public float[] getTextureRegions() {
         float[] regions = new float[atlas.size() * 4];
