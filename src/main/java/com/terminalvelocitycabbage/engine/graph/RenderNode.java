@@ -7,6 +7,8 @@ import com.terminalvelocitycabbage.engine.client.scene.Scene;
 import com.terminalvelocitycabbage.engine.client.window.WindowProperties;
 import com.terminalvelocitycabbage.engine.util.HeterogeneousMap;
 
+import static org.lwjgl.opengl.GL11.*;
+
 /**
  * A node for an {@link RenderGraph}, specifically for executing code that draws to the screen.
  */
@@ -63,6 +65,15 @@ public abstract non-sealed class RenderNode implements GraphNode {
      */
     public void recompileShaders() {
         recompileShaders = true;
+    }
+
+    /**
+     * Draws polygons as outlines (or back to filled) for everything rendered after this call, e.g. to inspect meshes.
+     * Polygon mode is global GL state, so set it back to filled before the node returns
+     * @param wireframe true for outlines, false for filled
+     */
+    protected static void setWireframe(boolean wireframe) {
+        glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
     }
 
     /**

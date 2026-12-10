@@ -67,7 +67,8 @@ public class Shader {
         //Note the vertex layout attributes for validation on use
         if (shaderType == Type.VERTEX) {
             List<Triplet<Integer, String, String>> layoutAttributes = new ArrayList<>();
-            shaderString.lines().filter(line -> line.startsWith("layout"))
+            //Only attribute locations, not other layout qualifiers such as uniform block layouts
+            shaderString.lines().filter(line -> line.startsWith("layout") && line.contains("location"))
                     .forEach(line -> {
                         var info = line.split("=")[1].split(" in ");
                         var index = info[0].trim().replace(")", "");

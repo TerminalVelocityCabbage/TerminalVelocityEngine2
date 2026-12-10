@@ -1,6 +1,7 @@
 package com.terminalvelocitycabbage.engine.client.renderer.shader;
 
 import com.terminalvelocitycabbage.engine.debug.Log;
+import org.lwjgl.opengl.GL31;
 
 import static org.lwjgl.opengl.GL20.*;
 
@@ -55,6 +56,18 @@ public class ShaderProgram {
      */
     public Uniform getUniform(String uniformName) {
         return config.getUniform(uniformName);
+    }
+
+    /**
+     * Points a uniform block declared in this program's shaders at a binding point, so it reads the
+     * {@link UniformBuffer} bound there. GLSL 330 can't declare the binding in the shader itself
+     * @param blockName The uniform block's name as declared in the shader
+     * @param binding The binding point of the {@link UniformBuffer} to read
+     */
+    public void bindUniformBlock(String blockName, int binding) {
+        int blockIndex = GL31.glGetUniformBlockIndex(programID, blockName);
+        if (blockIndex == GL31.GL_INVALID_INDEX) Log.crash("No uniform block named " + blockName + " in shader program");
+        GL31.glUniformBlockBinding(programID, blockIndex, binding);
     }
 
     /**

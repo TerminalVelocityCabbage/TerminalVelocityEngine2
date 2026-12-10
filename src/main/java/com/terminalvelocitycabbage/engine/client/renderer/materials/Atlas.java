@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 public class Atlas extends Texture {
 
     private Map<Identifier, AtlasTexture> atlas;
+    private Map<Identifier, Integer> indices; //A stable index per texture, for looking up regions in shaders
 
     public Atlas(Map<Identifier, Resource> textureResources) {
 
@@ -42,7 +43,9 @@ public class Atlas extends Texture {
         this.height = atlasDimensions.y;
 
         //Storage for individual texture info in this atlas
-        this.atlas = new HashMap<>();
+        //Insertion ordered so each texture's index is its position in this map
+        this.atlas = new LinkedHashMap<>();
+        this.indices = new HashMap<>();
 
         //Start generating the atlas
         Map<Identifier, Vector2i> texturePositionsInAtlas = getTexturePositionsInAtlas(sortedTextureData);
@@ -120,6 +123,7 @@ public class Atlas extends Texture {
                         texturePositionsInAtlas.put(textureIdentifier, new Vector2i(x, y));
                         //Put this texture into the atlas info map
                         atlas.put(textureIdentifier, new AtlasTexture(x, y, data.width()));
+                        indices.put(textureIdentifier, indices.size());
                         //Mark the pixels that this texture used as used so we don't overwrite these pixels later
                         markUsed(used, x, y, data.width());
                         found = true;
@@ -252,6 +256,30 @@ public class Atlas extends Texture {
      */
     public AtlasTexture getTextureInfo(Identifier textureIdentifier) {
         return atlas.get(textureIdentifier);
+    }
+
+    /**
+     * @param textureIdentifier A texture in this atlas
+     * @return That texture's index, from 0 to the number of textures, for looking up its entry in {@link #getTextureRegions()}
+     */
+    public int getTextureIndex(Identifier textureIdentifier) {
+        return indices.get(textureIdentifier);
+    }
+
+    /**
+     * @return Every texture's region of this atlas in UV space as (u, v, width, height), 4 floats per texture in index order.
+     * Laid out as a std140 vec4 array, ready to upload to a {@link com.terminalvelocitycabbage.engine.client.renderer.shader.UniformBuffer}
+     */
+    public float[] getTextureRegions() {
+        float[] regions = new float[atlas.size() * 4];
+        int i = 0;
+        for (AtlasTexture texture : atlas.values()) {
+            regions[i++] = (float) texture.x() / getWidth();
+            regions[i++] = (float) texture.y() / getHeight();
+            regions[i++] = (float) texture.size() / getWidth();
+            regions[i++] = (float) texture.size() / getHeight();
+        }
+        return regions;
     }
 
     /**
