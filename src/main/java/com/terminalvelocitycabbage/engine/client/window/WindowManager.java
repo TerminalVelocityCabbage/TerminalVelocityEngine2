@@ -274,7 +274,10 @@ public class WindowManager {
      * @param window The glfw handle to the window which is desired to be focused
      */
     public void focusWindow(long window) {
+        //Windows refuses focus to processes that aren't foreground; briefly going topmost still raises the window over others
+        glfwSetWindowAttrib(window, GLFW_FLOATING, GLFW_TRUE);
         glfwFocusWindow(window);
+        glfwSetWindowAttrib(window, GLFW_FLOATING, GLFW_FALSE);
     }
 
     public void changeCursorVisibility(long window, boolean lockCursor, boolean hideCursor) {
