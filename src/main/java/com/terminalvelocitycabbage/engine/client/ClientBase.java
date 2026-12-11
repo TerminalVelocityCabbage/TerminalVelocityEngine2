@@ -120,7 +120,8 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(new RoutineRegistrationEvent(routineRegistry, manager, fileSystem)).now();
         var configureTexturesEvent = new ConfigureTexturesEvent(fileSystem);
         eventBus.publish(configureTexturesEvent).now();
-        textureCache = new TextureCache(configureTexturesEvent.getTexturesToCompileToAtlas(), configureTexturesEvent.getSingleTextures());
+        textureCache = new TextureCache(configureTexturesEvent.getTexturesToCompileToAtlas(), configureTexturesEvent.getSingleTextures(),
+                configureTexturesEvent.getTexturesToCompileToArray(), configureTexturesEvent.getTextureArrayConfigs());
         eventBus.publish(new RendererRegistrationEvent(renderGraphRegistry)).now();
         eventBus.publish(new FontRegistrationEvent(fontRegistry)).now();
         eventBus.publish(new SceneRegistrationEvent(sceneRegistry, fileSystem, routineRegistry)).now();

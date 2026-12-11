@@ -23,17 +23,19 @@ public class Scene {
     private MeshCache meshCache;
     private final List<Identifier> inputControllers;
     private final List<Identifier> textureAtlases;
+    private final List<Identifier> textureArrays;
     private final List<Consumer<Manager>> entityInitializers;
     private final Consumer<Scene> initAction;
     private final Consumer<Scene> cleanupAction;
 
     protected Scene(Identifier renderGraph, List<Routine> routines, List<Identifier> inputControllers,
-                 List<Identifier> textureAtlases, List<Consumer<Manager>> entityInitializers,
+                 List<Identifier> textureAtlases, List<Identifier> textureArrays, List<Consumer<Manager>> entityInitializers,
                  Consumer<Scene> initAction, Consumer<Scene> cleanupAction) {
         this.renderGraph = renderGraph;
         this.routines = routines;
         this.inputControllers = inputControllers;
         this.textureAtlases = textureAtlases;
+        this.textureArrays = textureArrays;
         this.entityInitializers = entityInitializers;
         this.initAction = initAction;
         this.cleanupAction = cleanupAction;
@@ -47,8 +49,9 @@ public class Scene {
         ClientBase client = ClientBase.getInstance();
         Manager manager = client.getManager();
 
-        // Generate texture atlases
+        // Generate texture atlases and arrays
         textureAtlases.forEach(client.getTextureCache()::generateAtlas);
+        textureArrays.forEach(client.getTextureCache()::generateTextureArray);
 
         // Create Mesh Cache
         setMeshCache(new MeshCache(client.getModelConfigRegistry(), client.getModelRegistry(), client.getMeshRegistry(), client.getTextureCache()));
@@ -77,8 +80,9 @@ public class Scene {
             meshCache.cleanup();
         }
 
-        // Cleanup texture atlases
+        // Cleanup texture atlases and arrays
         textureAtlases.forEach(client.getTextureCache()::cleanupAtlas);
+        textureArrays.forEach(client.getTextureCache()::cleanupTextureArray);
     }
 
     /**
@@ -141,6 +145,7 @@ public class Scene {
         private final List<Routine> routines = new ArrayList<>();
         private final List<Identifier> inputControllers = new ArrayList<>();
         private final List<Identifier> textureAtlases = new ArrayList<>();
+        private final List<Identifier> textureArrays = new ArrayList<>();
         private final List<Consumer<Manager>> entityInitializers = new ArrayList<>();
         private Consumer<Scene> initAction;
         private Consumer<Scene> cleanupAction;
@@ -165,6 +170,11 @@ public class Scene {
             return this;
         }
 
+        public Builder textureArrays(Identifier... arrays) {
+            this.textureArrays.addAll(Arrays.asList(arrays));
+            return this;
+        }
+
         public Builder entities(Consumer<Manager> entityInitializer) {
             this.entityInitializers.add(entityInitializer);
             return this;
@@ -181,7 +191,7 @@ public class Scene {
         }
 
         public Scene build() {
-            return new Scene(renderGraph, routines, inputControllers, textureAtlases, entityInitializers, initAction, cleanupAction);
+            return new Scene(renderGraph, routines, inputControllers, textureAtlases, textureArrays, entityInitializers, initAction, cleanupAction);
         }
     }
 }
