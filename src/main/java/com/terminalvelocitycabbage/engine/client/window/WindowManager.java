@@ -45,6 +45,8 @@ public class WindowManager {
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
         glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
         glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+        //4x MSAA on the default framebuffer (GL_MULTISAMPLE is on by default), smoothing edges and sub-pixel geometry
+        glfwWindowHint(GLFW_SAMPLES, 4);
         if (Platform.get() == Platform.MACOSX) {
             glfwWindowHint(GLFW_COCOA_RETINA_FRAMEBUFFER, GLFW_FALSE);
         }
