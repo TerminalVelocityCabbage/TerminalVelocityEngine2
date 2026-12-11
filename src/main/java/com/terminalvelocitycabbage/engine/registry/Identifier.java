@@ -52,6 +52,7 @@ public record Identifier(
 
 	@Override
 	public boolean equals(Object o) {
+		if (this == o) return true; // lookups usually pass the registered instance itself
 		if (o instanceof Identifier(String namespace1, String type1, String name1)) {
 			return Objects.equals(namespace(), namespace1) && Objects.equals(type(), type1) && Objects.equals(name(), name1);
 		}
@@ -60,6 +61,8 @@ public record Identifier(
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(namespace(), type(), name());
+		// Same value as Objects.hash(namespace, type, name) without its varargs array; String caches its own hash, so this is
+		// allocation free on hot map lookups (texture layers per meshed face)
+		return 31 * (31 * (31 + Objects.hashCode(namespace)) + Objects.hashCode(type)) + Objects.hashCode(name);
 	}
 }
