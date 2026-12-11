@@ -64,6 +64,8 @@ public class WindowThread extends Thread {
             //swap the image in this window with the new one
             while (!quit) {
                 deltaTime = rendererClock.getDeltaTime();
+                //Routines get the precise frame time; whole milliseconds jitter by a large fraction of a frame
+                float preciseDeltaTime = rendererClock.getPreciseDeltaTime();
                 runtime += deltaTime;
                 rendererClock.now();
 
@@ -76,7 +78,7 @@ public class WindowThread extends Thread {
 
                 //Clear the last frame and render a new one
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-                ClientBase.getInstance().getRenderGraphRegistry().get(properties.getActiveScene().getRenderGraph()).render(getProperties(), deltaTime);
+                ClientBase.getInstance().getRenderGraphRegistry().get(properties.getActiveScene().getRenderGraph()).render(getProperties(), preciseDeltaTime);
                 properties.endFrame();
                 glfwSwapBuffers(windowHandle);
             }

@@ -40,9 +40,9 @@ public non-sealed class Routine implements GraphNode, Identifiable {
      * @param manager The ECS Manager for this entrypoint, passed to the system being executed to operate on
      * @param bus The event bus for which to dispatch pre- and post-routine step events for so that
      *                        Mods can inject their own systems into the pipeline
-     * @param deltaTime The time since the last execution of this Routine
+     * @param deltaTime The time in milliseconds since the last execution of this Routine
      */
-    public void update(Manager manager, EventBus bus, long deltaTime) {
+    public void update(Manager manager, EventBus bus, float deltaTime) {
         for (Map.Entry<Identifier, Step> step : steps.entrySet()) {
             bus.publish(new RoutineSystemExecutionEvent(RoutineSystemExecutionEvent.pre(step.getKey()), manager, deltaTime)).now();
             step.getValue().execute(manager, deltaTime, pool);

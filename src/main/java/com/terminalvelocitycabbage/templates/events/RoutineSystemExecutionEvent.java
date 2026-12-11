@@ -8,9 +8,9 @@ import com.terminalvelocitycabbage.engine.registry.Identifier;
 public class RoutineSystemExecutionEvent extends Event {
 
     Manager manager;
-    long deltaTime;
+    float deltaTime;
 
-    public RoutineSystemExecutionEvent(Identifier name, Manager manager, long deltaTime) {
+    public RoutineSystemExecutionEvent(Identifier name, Manager manager, float deltaTime) {
         super(name);
         this.manager = manager;
         this.deltaTime = deltaTime;
@@ -29,7 +29,7 @@ public class RoutineSystemExecutionEvent extends Event {
         return manager;
     }
 
-    public long getDeltaTime() {
+    public float getDeltaTime() {
         return deltaTime;
     }
 }

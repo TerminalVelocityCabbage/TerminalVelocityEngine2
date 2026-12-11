@@ -102,9 +102,9 @@ public class RenderGraph {
     /**
      * Calls the render method on the root render path which passes it on down the line depending on the conditional routes
      * @param windowProperties The current snapshot of the calling window's properties
-     * @param deltaTime The time passed since the last frame was started
+     * @param deltaTime The time in milliseconds passed since the last frame was started
      */
-    public void render(WindowProperties windowProperties, long deltaTime) {
+    public void render(WindowProperties windowProperties, float deltaTime) {
         if (!initialized) Log.error("Tried to render before render graph was initialized");
         renderPath.render(windowProperties, deltaTime);
     }
@@ -140,21 +140,23 @@ public class RenderGraph {
         }
 
         //Renders this path
-        public void render(WindowProperties windowProperties, long deltaTime) {
+        public void render(WindowProperties windowProperties, float deltaTime) {
+            //Render nodes and stage events keep whole milliseconds, routines get the precise time
+            long millis = Math.round(deltaTime);
             graphNodes.forEach((identifier, graphNode) -> {
                 boolean enabled = renderGraph.nodeEnabled(identifier);
                 //Publish an event before this GraphNode so mods can inject their own logic into these renderers
-                ClientBase.getInstance().getEventBus().publish(new RenderGraphStageExecutionEvent(RenderGraphStageExecutionEvent.pre(identifier), windowProperties, deltaTime, enabled)).now();
+                ClientBase.getInstance().getEventBus().publish(new RenderGraphStageExecutionEvent(RenderGraphStageExecutionEvent.pre(identifier), windowProperties, millis, enabled)).now();
                 //Execute all nodes in the graph
                 if (enabled && graphNode != null) {
                     switch (graphNode.getValue1()) {
                         case Routine routine -> routine.update(ClientBase.getInstance().getManager(), ClientBase.getInstance().getEventBus(), deltaTime); //We assume that the server is not rendering anything
-                        case RenderNode renderNode -> renderNode.executeRenderStage(windowProperties.getActiveScene(), windowProperties, renderGraph.getRenderConfig(), deltaTime);
+                        case RenderNode renderNode -> renderNode.executeRenderStage(windowProperties.getActiveScene(), windowProperties, renderGraph.getRenderConfig(), millis);
                         case NodeRoute nodeRoute -> nodeRoute.evaluate(renderGraph.capabilities, ClientBase.getInstance().getStateHandler()).render(windowProperties, deltaTime);
                     }
                 }
                 //Publish an event before this GraphNode so mods can inject their own logic into these renderers
-                ClientBase.getInstance().getEventBus().publish(new RenderGraphStageExecutionEvent(RenderGraphStageExecutionEvent.post(identifier), windowProperties, deltaTime, enabled)).now();
+                ClientBase.getInstance().getEventBus().publish(new RenderGraphStageExecutionEvent(RenderGraphStageExecutionEvent.post(identifier), windowProperties, millis, enabled)).now();
             });
         }
 
