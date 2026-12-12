@@ -50,8 +50,9 @@ public class Transformation {
         return rotation;
     }
 
+    // Degrees around each axis, applied yaw (y) first, then pitch (x), then roll (z). JOML's rotateYXZ takes (angleY, angleX, angleZ)
     public Transformation rotate(float x, float y, float z) {
-        this.rotation.rotateYXZ((float) Math.toRadians(x), (float) Math.toRadians(y), (float) Math.toRadians(z));
+        this.rotation.rotateYXZ((float) Math.toRadians(y), (float) Math.toRadians(x), (float) Math.toRadians(z));
         dirty = true;
         return this;
     }
