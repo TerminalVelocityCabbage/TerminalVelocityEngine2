@@ -18,6 +18,7 @@ public class WindowProperties {
     private boolean focused;
     private boolean mousedOver;
     private boolean resized;
+    private boolean vsync = true;
 
     Identifier initialScene;
     Scene activeScene;
@@ -32,6 +33,7 @@ public class WindowProperties {
                 properties.height,
                 properties.title,
                 properties.initialScene);
+        this.vsync = properties.vsync;
     }
 
     public WindowProperties(int width, int height, String title, Identifier initialSceneIdentifier) {
@@ -70,6 +72,23 @@ public class WindowProperties {
     //TODO this should probably downcall to the window and update it's title, but it does not
     public void setTitle(String title) {
         this.title = title;
+    }
+
+    /**
+     * @return Whether this window waits for the display's vertical sync before swapping frames
+     */
+    public boolean isVsync() {
+        return vsync;
+    }
+
+    /**
+     * Sets whether this window waits for vertical sync; read once when the window's render thread starts
+     * @param vsync true to cap the frame rate at the display's refresh rate
+     * @return These window properties
+     */
+    public WindowProperties setVsync(boolean vsync) {
+        this.vsync = vsync;
+        return this;
     }
 
     /**

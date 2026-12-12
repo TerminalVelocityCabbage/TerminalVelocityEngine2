@@ -53,9 +53,9 @@ public class WindowThread extends Thread {
             //Skip back faces (GL defaults: cull GL_BACK, CCW is front), matching the state UIRenderNode restores
             glEnable(GL_CULL_FACE);
 
-            //Turn on vsync
-            //TODO swap this out for a window config apply() && Verify that bgfx may take care of this instead
-            glfwSwapInterval(1);
+            //Apply the window's vsync setting
+            //TODO verify that bgfx may take care of this instead
+            glfwSwapInterval(properties.isVsync() ? 1 : 0);
 
             //Initialize the RenderGraph & scene
             properties.init();
