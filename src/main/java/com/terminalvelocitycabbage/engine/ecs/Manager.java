@@ -11,17 +11,21 @@ import com.terminalvelocitycabbage.engine.util.touples.Pair;
 
 import javax.management.ReflectionException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The Manager is what any implementation should interact with to "manage" their entities components and systems.
  * This is where you register your systems, add your entities, and store your components.
+ * Entities can be created, given components, queried and freed from several threads at once (e.g. world generation workers
+ * spawning entities while systems run). Each entity is used by one thread at a time; queries may see an entity another thread
+ * is still adding components to. Registering components, systems, templates and relationship types happens during init only.
  */
 public class Manager {
 
     //The pool of free components
     MultiPool componentPool;
-    //a map of all components and their entities
-    Map<Class<? extends Component>, List<Entity>> activeComponents;
+    //a map of all components and their entities, concurrent sets so any thread can add or remove an entity
+    Map<Class<? extends Component>, Set<Entity>> activeComponents;
 
     //The pool of free entities
     ReflectionPool<Entity> entityPool;
@@ -49,20 +53,20 @@ public class Manager {
     public Manager() {
         entityTemplates = new Registry<>();
 
-        activeEntities = new HashMap<>();
-        activeComponents = new HashMap<>();
+        activeEntities = new ConcurrentHashMap<>();
+        activeComponents = new ConcurrentHashMap<>();
         systems = new HashMap<>();
 
         componentPool = new MultiPool();
         entityPool = new ReflectionPool<>(Entity.class, 0);
 
-        entityQueryCache = new HashMap<>();
+        entityQueryCache = new ConcurrentHashMap<>();
 
         componentNameToClassMap = new HashMap<>();
         systemNameToClassMap = new HashMap<>();
 
-        entityRelationships = new HashMap<>();
-        inverseEntityRelationships = new HashMap<>();
+        entityRelationships = new ConcurrentHashMap<>();
+        inverseEntityRelationships = new ConcurrentHashMap<>();
     }
 
     /**
@@ -85,7 +89,7 @@ public class Manager {
         String stringId = componentType.getSimpleName().toLowerCase().replace("component", "");
         componentNameToClassMap.put(stringId, componentType);
         componentPool.getPool(componentType, true, initialPoolSize);
-        activeComponents.put(componentType, new ArrayList<>());
+        activeComponents.put(componentType, ConcurrentHashMap.newKeySet());
     }
 
     public Class<? extends Component> getComponentClass(String name) {
@@ -121,6 +125,14 @@ public class Manager {
      */
     private Pair<Entity, EntityTemplateCreationCallback> getTemplateEntity(Identifier identifier) {
         return entityTemplates.get(identifier);
+    }
+
+    /**
+     * @param identifier The entity template identifier
+     * @return Whether a template with this identifier was registered on this manager
+     */
+    public boolean hasEntityTemplate(Identifier identifier) {
+        return getTemplateEntity(identifier) != null;
     }
 
     /**
@@ -188,11 +200,10 @@ public class Manager {
      * @param componentType The type of component that was modified on an entity and which will require a new cache generated
      */
     protected void invalidateQueryCacheForComponents(Class<? extends Component> componentType) {
-        List<String> keysToRemove = new ArrayList<>();
-        entityQueryCache.keySet().forEach(key -> {
-            if (key.contains(componentType.getName())) keysToRemove.add(key);
-        });
-        keysToRemove.forEach(key -> entityQueryCache.remove(key));
+        //Locked with getEntitiesWith's build, so a query can't cache a result this invalidation made stale
+        synchronized (entityQueryCache) {
+            entityQueryCache.keySet().removeIf(key -> key.contains(componentType.getName()));
+        }
     }
 
     /**
@@ -207,39 +218,43 @@ public class Manager {
             if (!componentPool.hasType(componentType)) Log.crash("No component of type found: " + componentType);
         }
 
-        //check the cache if this query has been made before and is the same as before
+        //check the cache if this query has been made before and is the same as before. Cached sets are never changed once
+        //cached (invalidation drops them), so callers can iterate one while other threads change entities
         var queryKey = generateKeyFromComponentQuery(componentTypes);
-        if (entityQueryCache.containsKey(queryKey)) return entityQueryCache.get(queryKey);
+        var cached = entityQueryCache.get(queryKey);
+        if (cached != null) return cached;
 
-        //Collect all sets of entities based on the requested components
-        List<Set<Entity>> entitySets = new ArrayList<>();
+        synchronized (entityQueryCache) {
+            //Collect all sets of entities based on the requested components
+            List<Set<Entity>> entitySets = new ArrayList<>();
 
-        for (Class<? extends Component> componentType : componentTypes) {
-            List<Entity> entities = activeComponents.get(componentType);
-            if (entities == null) {
-                return Collections.emptySet();
+            for (Class<? extends Component> componentType : componentTypes) {
+                Set<Entity> entities = activeComponents.get(componentType);
+                if (entities == null) {
+                    return Collections.emptySet();
+                }
+                entitySets.add(new HashSet<>(entities));
             }
-            entitySets.add(new HashSet<>(entities));
-        }
 
-        // Sort the sets by their size (smallest first for faster intersection)
-        entitySets.sort(Comparator.comparingInt(Set::size));
+            // Sort the sets by their size (smallest first for faster intersection)
+            entitySets.sort(Comparator.comparingInt(Set::size));
 
-        Iterator<Set<Entity>> iterator = entitySets.iterator();
-        if (!iterator.hasNext()) return Collections.emptySet();
+            Iterator<Set<Entity>> iterator = entitySets.iterator();
+            if (!iterator.hasNext()) return Collections.emptySet();
 
-        Set<Entity> common = new HashSet<>(iterator.next());
-        while (iterator.hasNext()) {
-            common.retainAll(iterator.next());
-            if (common.isEmpty()) {
-                return Collections.emptySet();
+            Set<Entity> common = new HashSet<>(iterator.next());
+            while (iterator.hasNext()) {
+                common.retainAll(iterator.next());
+                if (common.isEmpty()) {
+                    return Collections.emptySet();
+                }
             }
+
+            //Cache this query until it is invalidated
+            entityQueryCache.put(queryKey, common);
+
+            return common;
         }
-
-        //Cache this query until it is invalidated
-        entityQueryCache.put(queryKey, common);
-
-        return common;
     }
 
     /**
@@ -334,8 +349,8 @@ public class Manager {
      * @param relationshipType a string representing a type of relationship
      */
     public void registerRelationshipType(String relationshipType) {
-        entityRelationships.put(relationshipType, new HashMap<>());
-        inverseEntityRelationships.put(relationshipType, new HashMap<>());
+        entityRelationships.put(relationshipType, new ConcurrentHashMap<>());
+        inverseEntityRelationships.put(relationshipType, new ConcurrentHashMap<>());
     }
 
     /**
@@ -353,8 +368,8 @@ public class Manager {
      * @param entity2 The entity the relationship applies to
      */
     public void addRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        entityRelationships.get(relationshipType).computeIfAbsent(entity1, a -> new HashSet<>()).add(entity2);
-        inverseEntityRelationships.get(relationshipType).computeIfAbsent(entity2, a -> new HashSet<>()).add(entity1);
+        entityRelationships.get(relationshipType).computeIfAbsent(entity1, a -> ConcurrentHashMap.newKeySet()).add(entity2);
+        inverseEntityRelationships.get(relationshipType).computeIfAbsent(entity2, a -> ConcurrentHashMap.newKeySet()).add(entity1);
     }
 
     /**

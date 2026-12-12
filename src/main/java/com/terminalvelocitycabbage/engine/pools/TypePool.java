@@ -7,7 +7,7 @@ import java.util.List;
 import static java.lang.Math.min;
 
 /**
- * A pool of objects that can be re-used when needed
+ * A pool of objects that can be re-used when needed. Safe to use from several threads at once
  * @param <T> The type that this pool stores
  */
 public abstract class TypePool<T extends Poolable> {
@@ -54,7 +54,7 @@ public abstract class TypePool<T extends Poolable> {
      * Creates a number of free objects in the freeObjects pool
      * @param quantity the number of objects to be created in this pool
      */
-    public void fill(int quantity) {
+    public synchronized void fill(int quantity) {
         for (int i = 0; i < quantity; i++) {
             if (freeObjects.size() < maxObjects) {
                 freeObjects.add(createObject());
@@ -65,7 +65,7 @@ public abstract class TypePool<T extends Poolable> {
     /**
      * Clears the object pool of al free objects
      */
-    public void clear() {
+    public synchronized void clear() {
         freeObjects.clear();
     }
 
@@ -73,7 +73,7 @@ public abstract class TypePool<T extends Poolable> {
      * gets an object from this pool that is free or creates a new object if there isn't one
      * @return a free object from freeObjects in this pool
      */
-    public T obtain() {
+    public synchronized T obtain() {
         if (freeObjects.isEmpty()) return createObject();
         return freeObjects.remove(freeObjects.size() - 1);
     }
@@ -83,7 +83,7 @@ public abstract class TypePool<T extends Poolable> {
      * resets the item, and adds it to the free objects pool
      * @param item the item you wish to free
      */
-    public void free(Poolable item) {
+    public synchronized void free(Poolable item) {
         if (item == null) return;
         if (freeObjects.size() < maxObjects) {
             item.setDefaults();
@@ -104,7 +104,7 @@ public abstract class TypePool<T extends Poolable> {
      * nothing will happen.
      * @param maxSize the maximum number of free elements in this list
      */
-    public void shrink(int maxSize) {
+    public synchronized void shrink(int maxSize) {
         freeObjects.subList(min(freeObjects.size(), maxSize), freeObjects.size() - 1).forEach(Poolable::cleanup);
         freeObjects = new ArrayList<>(freeObjects.subList(0, min(freeObjects.size(), maxSize)));
     }

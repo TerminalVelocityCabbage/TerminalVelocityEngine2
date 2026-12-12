@@ -1,7 +1,7 @@
 package com.terminalvelocitycabbage.engine.pools;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -14,7 +14,7 @@ public class MultiPool {
     private final Map<Class, TypePool> pools;
 
     public MultiPool() {
-        pools = new HashMap<>();
+        pools = new ConcurrentHashMap<>(); // looked up from any thread that obtains or frees
     }
 
     /**
