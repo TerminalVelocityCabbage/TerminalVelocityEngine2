@@ -30,11 +30,13 @@ public class ScreenCopy {
 
     /**
      * Copies the default framebuffer's current color and depth, resizing the copies first if the window size changed.
-     * Leaves the default framebuffer bound
+     * Leaves the default framebuffer bound. Does nothing at a zero size, such as while the window is minimized
      * @param width The window's framebuffer width in pixels
      * @param height The window's framebuffer height in pixels
      */
     public void copy(int width, int height) {
+        //A minimized window reports a 0x0 framebuffer, which can't back the copy textures; keep the last copy instead
+        if (width <= 0 || height <= 0) return;
         if (width != this.width || height != this.height) allocate(width, height);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);

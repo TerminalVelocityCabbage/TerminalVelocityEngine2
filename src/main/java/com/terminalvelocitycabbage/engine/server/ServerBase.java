@@ -7,25 +7,26 @@ import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
 import com.terminalvelocitycabbage.engine.networking.SerializablePacket;
 import com.terminalvelocitycabbage.engine.networking.Side;
-import com.terminalvelocitycabbage.templates.events.PacketRegistryEvent;
-import com.terminalvelocitycabbage.templates.events.ServerLifecycleEvent;
+import com.terminalvelocitycabbage.templates.events.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
+import java.util.concurrent.locks.LockSupport;
 
 public abstract class ServerBase extends MainEntrypoint implements NetworkedSide {
 
     //A singleton to represent the server for this program
     private static ServerBase instance;
 
-    //A boolean that controls whether this server's loop should stop
-    private boolean shouldStop;
+    //A boolean that controls whether this server's loop should stop; volatile since stop() may come from another thread
+    private volatile boolean shouldStop;
 
     //Networking stuff
     private Server server;
     private String address;
     private int port;
+    private boolean bound;
 
     //Time
     long deltaTime;
@@ -75,6 +76,18 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
             });
         });
 
+        //The side-agnostic registrations, in ClientBase's order, so common game code registers the same way on both sides
+        eventBus.publish(new ResourceCategoryRegistrationEvent(fileSystem.getResourceCategoryRegistry())).now();
+        eventBus.publish(new ResourceSourceRegistrationEvent(fileSystem.getSourceRegistry(), getInstance())).now();
+        fileSystem.init();
+        eventBus.publish(new GameStateRegistrationEvent(stateHandler)).now();
+        eventBus.publish(new EntityComponentRegistrationEvent(manager)).now();
+        eventBus.publish(new EntitySystemRegistrationEvent(manager)).now();
+        eventBus.publish(new RoutineRegistrationEvent(routineRegistry, manager, fileSystem)).now();
+        eventBus.publish(new EntityTemplateRegistrationEvent(manager, fileSystem)).now();
+        eventBus.publish(new LocalizedTextKeyRegistrationEvent(localizer.getTranslationRegistry())).now();
+        localizer.init();
+
         modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().init());
     }
 
@@ -103,19 +116,33 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
             while (tickManager.hasTick()) {
                 tick();
             }
+            //Run due scheduled tasks and async continuations, as ClientBase does every update
+            scheduler.update();
+            //Wait a millisecond between checks instead of spinning a core at full load
+            LockSupport.parkNanos(1_000_000);
         }
     }
 
     public void bind() {
         //Bind this server to the network first
         server.bind(address, port);
+        bound = true;
         Log.info("Server bound to: " + address + ":" + port);
     }
 
     @Override
     public void destroy() {
-        server.close();
+        //An unbound server never created its socket group, so closing it would throw
+        if (bound) server.close();
         modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().destroy());
+        super.destroy(); //shuts the scheduler's pools down, so their threads don't keep the JVM alive
+    }
+
+    /**
+     * @return whether this server bound to a network address; false for one whose bind() was overridden to stay local
+     */
+    public boolean isBound() {
+        return bound;
     }
 
     /**

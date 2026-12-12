@@ -18,5 +18,6 @@ public class SyncPacketRegistryPacket extends SerializablePacket {
     @Override
     public void interpretReceivedByClient(Client clientSender) {
         ClientBase.getInstance().getPacketRegistry().sync(packetRegistry);
+        ClientBase.getInstance().onPacketRegistrySynced();
     }
 }

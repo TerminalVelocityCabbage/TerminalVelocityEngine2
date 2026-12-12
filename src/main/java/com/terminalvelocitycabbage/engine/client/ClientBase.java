@@ -169,6 +169,14 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         packet.pack(instance, packetClass).queueAndFlush(client);
     }
 
+    /**
+     * Called on a network thread once the server's packet opcodes are synced after connecting: the earliest point this
+     * client can send packets other than the sync request
+     */
+    public void onPacketRegistrySynced() {
+        //...
+    }
+
     public void onPreDisconnect() {
         //...
     }
