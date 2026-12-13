@@ -8,10 +8,21 @@ import com.terminalvelocitycabbage.engine.registry.Registry;
 import com.terminalvelocitycabbage.engine.registry.RegistryPair;
 import com.terminalvelocitycabbage.engine.util.ClassUtils;
 import com.terminalvelocitycabbage.engine.util.touples.Pair;
+import com.terminalvelocitycabbage.templates.ecs.components.PositionComponent;
+import com.terminalvelocitycabbage.templates.ecs.systems.SpatialIndexSystem;
+import org.joml.Vector3fc;
 
 import javax.management.ReflectionException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInput;
+import java.io.DataInputStream;
+import java.io.DataOutput;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * The Manager is what any implementation should interact with to "manage" their entities components and systems.
@@ -46,6 +57,13 @@ public class Manager {
     //A list of systems and their identifiers
     Map<String, Class<? extends System>> systemNameToClassMap;
 
+    //The identifiers serializable components are written under, both ways
+    Map<Class<? extends SerializableComponent>, Identifier> serializedComponentIds;
+    Map<Identifier, Class<? extends SerializableComponent>> serializedComponentClasses;
+
+    //Positioned entities by grid cell, for forEachWithin
+    final SpatialIndex spatialIndex = new SpatialIndex();
+
     //Stores entity relationships
     Map<String, Map<Entity, Set<Entity>>> entityRelationships;
     Map<String, Map<Entity, Set<Entity>>> inverseEntityRelationships;
@@ -64,6 +82,9 @@ public class Manager {
 
         componentNameToClassMap = new HashMap<>();
         systemNameToClassMap = new HashMap<>();
+
+        serializedComponentIds = new LinkedHashMap<>();
+        serializedComponentClasses = new HashMap<>();
 
         entityRelationships = new ConcurrentHashMap<>();
         inverseEntityRelationships = new ConcurrentHashMap<>();
@@ -90,6 +111,18 @@ public class Manager {
         componentNameToClassMap.put(stringId, componentType);
         componentPool.getPool(componentType, true, initialPoolSize);
         activeComponents.put(componentType, ConcurrentHashMap.newKeySet());
+    }
+
+    /**
+     * Adds a component that is written with its entity by {@link #writeEntity} and read back by {@link #readEntity}
+     * @param componentType the class of the component you wish to add to the pool
+     * @param identifier what the component is written under, stable across versions so older saves still read
+     * @param <T> The type of the component, must extend {@link SerializableComponent}
+     */
+    public <T extends SerializableComponent> void registerComponent(Class<T> componentType, Identifier identifier) {
+        registerComponent(componentType);
+        serializedComponentIds.put(componentType, identifier);
+        serializedComponentClasses.put(identifier, componentType);
     }
 
     public Class<? extends Component> getComponentClass(String name) {
@@ -154,6 +187,7 @@ public class Manager {
         Entity entity = entityPool.obtain();
         entity.setManager(this);
         entity.setID(id);
+        entity.template = null; // pooled entities keep their last one
         activeEntities.put(entity.getID(), entity);
         return entity;
     }
@@ -167,6 +201,7 @@ public class Manager {
         Entity entity = entityPool.obtain();
         entity.setManager(this);
         entity.copyFrom(template);
+        entity.template = template.template;
         entity.setID(UUID.randomUUID());
         activeEntities.put(entity.getID(), entity);
         return entity;
@@ -193,6 +228,60 @@ public class Manager {
             Log.crash("Could not find entity template: " + template);
         }
         templateEntityPair.getValue1().copyComponents(entity);
+        entity.template = template;
+        return entity;
+    }
+
+    /**
+     * Writes an entity's id, template and serializable components (those registered with an identifier), for
+     * {@link #readEntity} to rebuild on this or another manager. Its other components are left out: they come from its
+     * template, or whatever the game adds after reading
+     *
+     * @param entity the entity to write, by the thread that uses it
+     * @param out the stream to write to
+     */
+    public void writeEntity(Entity entity, DataOutput out) throws IOException {
+        out.writeLong(entity.getID().getMostSignificantBits());
+        out.writeLong(entity.getID().getLeastSignificantBits());
+        out.writeBoolean(entity.template != null);
+        if (entity.template != null) out.writeUTF(entity.template.toString());
+        List<Class<? extends SerializableComponent>> written = new ArrayList<>();
+        for (var type : serializedComponentIds.keySet()) if (entity.hasComponent(type)) written.add(type);
+        out.writeInt(written.size());
+        for (var type : written) {
+            //each one length-prefixed, so a reader without its type registered can skip it
+            var bytes = new ByteArrayOutputStream();
+            entity.getComponentUnsafe(type).write(new DataOutputStream(bytes));
+            out.writeUTF(serializedComponentIds.get(type).toString());
+            out.writeInt(bytes.size());
+            out.write(bytes.toByteArray());
+        }
+    }
+
+    /**
+     * Reads what {@link #writeEntity} wrote. A new entity is created from its template when this manager registered it, then
+     * given its written components, overriding the template's. An entity with its id already active is updated in place instead,
+     * so a newer copy refreshes it. Components whose identifier isn't registered here are skipped
+     *
+     * @param in the stream to read from
+     * @return the created or updated entity
+     */
+    public Entity readEntity(DataInput in) throws IOException {
+        var id = new UUID(in.readLong(), in.readLong());
+        var template = in.readBoolean() ? Identifier.fromString(in.readUTF()) : null;
+        var entity = getEntityWithID(id);
+        if (entity == null) {
+            entity = template != null && hasEntityTemplate(template) ? createEntityFromTemplate(template, id) : createEntity(id);
+            entity.template = template; // kept even when unregistered here, so writing it again doesn't lose it
+        }
+        for (int i = in.readInt(); i > 0; i--) {
+            var type = serializedComponentClasses.get(Identifier.fromString(in.readUTF()));
+            var bytes = new byte[in.readInt()];
+            in.readFully(bytes);
+            if (type == null) continue;
+            var component = entity.hasComponent(type) ? entity.getComponentUnsafe(type) : entity.addComponent(type);
+            component.read(new DataInputStream(new ByteArrayInputStream(bytes)));
+        }
         return entity;
     }
 
@@ -286,6 +375,36 @@ public class Manager {
     }
 
     /**
+     * Runs action for each entity with a {@link PositionComponent} within radius of center, one at center included. Once
+     * {@link #updateSpatialIndex} has run, only the grid cells around center are checked: entities are found in the cell they
+     * were in at the last update, measured at their current position, and freed ones are skipped. Before that, every positioned
+     * entity is checked. Call it from the thread that updates the index
+     *
+     * @param center The point to search around
+     * @param radius The distance to search within
+     * @param action Run once per entity found
+     */
+    public void forEachWithin(Vector3fc center, float radius, Consumer<Entity> action) {
+        spatialIndex.forEachWithin(this, center, radius, action);
+    }
+
+    /**
+     * Rebuilds the grid {@link #forEachWithin} searches from every positioned entity, e.g. once per tick by a
+     * {@link SpatialIndexSystem} early in a routine
+     */
+    public void updateSpatialIndex() {
+        spatialIndex.rebuild(this);
+    }
+
+    /**
+     * @param cellSize The edge of each cell of the spatial index, 16 units by default, close to the usual query radius: larger
+     *                 checks more entities per query, smaller more cells. Takes effect at the next update
+     */
+    public void setSpatialIndexCellSize(float cellSize) {
+        spatialIndex.cellSize = cellSize;
+    }
+
+    /**
      * Gets the entity in this Manager with the specified ID if it exists
      *
      * @param id the UUID of this entity (you can use UUID.fromString() to get this if you only have a string)
@@ -326,10 +445,11 @@ public class Manager {
 
     /**
      * @param systemClass The class which represents which system we want to retrieve
-     * @return the instance in this manager of the requested system
+     * @return the instance in this manager of the requested system, or null if it wasn't created
      */
-    public System getSystem(Class<? extends System> systemClass) {
-        return systems.get(systemClass);
+    @SuppressWarnings("unchecked")
+    public <T extends System> T getSystem(Class<T> systemClass) {
+        return (T) systems.get(systemClass);
     }
 
     /**

@@ -2,6 +2,7 @@ package com.terminalvelocitycabbage.engine.ecs;
 
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.pools.Poolable;
+import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.FieldMapper;
 
 import java.util.HashMap;
@@ -23,6 +24,8 @@ public class Entity implements Poolable {
     private Map<Class<? extends Component>, Component> components;
     //Whether this entity is persistent or not
     boolean persistent;
+    //The template this entity was created from, or null, written with it so a reader rebuilds it from the same one
+    Identifier template;
 
     /**
      * Creates a new entity object, this should not be instantiated on its own but should rather be created with
@@ -148,6 +151,13 @@ public class Entity implements Poolable {
      */
     public UUID getID() {
         return uniqueID;
+    }
+
+    /**
+     * @return the identifier of the template this entity was created from, or null if it wasn't
+     */
+    public Identifier getTemplate() {
+        return template;
     }
 
     /**

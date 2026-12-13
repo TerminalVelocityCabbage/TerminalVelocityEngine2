@@ -19,7 +19,7 @@ public class NearbyEntitiesSensor extends Sensor<NearbyEntitiesSensor> {
     public static final MemoryType<Set<Entity>> NEARBY_ENTITIES = new MemoryType<>(TerminalVelocityEngine.identifierOf("memory", "nearby_entities"), true);
 
     private final MemoryType<Set<Entity>> memory;
-    private Class<? extends Component>[] components = query();
+    private Class<? extends Component>[] components = new Class[0];
     private float radius = 16;
     private Predicate<Entity> filter = entity -> true;
 
@@ -32,10 +32,10 @@ public class NearbyEntitiesSensor extends Sensor<NearbyEntitiesSensor> {
         this.memory = memory;
     }
 
-    // Only entities with all these components; the query goes through the manager, so it costs nothing for entities without them
+    // Only entities with all these components
     @SafeVarargs
     public final NearbyEntitiesSensor with(Class<? extends Component>... components) {
-        this.components = query(components);
+        this.components = components;
         return this;
     }
 
@@ -49,23 +49,18 @@ public class NearbyEntitiesSensor extends Sensor<NearbyEntitiesSensor> {
         return this;
     }
 
+    // Through the manager's spatial index, which checks only the cells around the entity once a SpatialIndexSystem has run
     @Override
     protected void scan(Entity entity, Brain brain) {
-        var origin = entity.getComponent(PositionComponent.class).getPosition();
         var found = new HashSet<Entity>();
-        for (var other : entity.getManager().getEntitiesWith(components)) {
-            if (other != entity && other.getComponent(PositionComponent.class).getPosition().distanceSquared(origin) <= radius * radius && filter.test(other)) found.add(other);
-        }
+        entity.getManager().forEachWithin(entity.getComponent(PositionComponent.class).getPosition(), radius, other -> {
+            if (other != entity && hasComponents(other) && filter.test(other)) found.add(other);
+        });
         brain.setMemory(memory, found.isEmpty() ? null : found);
     }
 
-    // PositionComponent followed by components, as one query
-    @SafeVarargs
-    @SuppressWarnings("unchecked")
-    private static Class<? extends Component>[] query(Class<? extends Component>... components) {
-        var query = new Class[components.length + 1];
-        query[0] = PositionComponent.class;
-        System.arraycopy(components, 0, query, 1, components.length);
-        return query;
+    private boolean hasComponents(Entity entity) {
+        for (var component : components) if (!entity.hasComponent(component)) return false;
+        return true;
     }
 }

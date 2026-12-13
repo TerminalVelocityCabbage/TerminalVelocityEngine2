@@ -13,7 +13,7 @@ read those memories to decide what to do. Behaviors are grouped into activities,
   - A brain learns its entity on its first tick, so it can only remember entities after that.
 - `Sensor<S>`: scans every `scanRate` ticks (20 by default) and writes the memories it declares in its constructor.
   - Optional settings: `onlyScanIf(predicate)` and `afterScanning(callback)`.
-  - `NearbyEntitiesSensor` is a ready-made one: `.with(SomeComponent.class)`, `.radius(r)` and `.matching(predicate)`.
+  - `NearbyEntitiesSensor` is a ready-made one: `.with(SomeComponent.class)`, `.radius(r)` and `.matching(predicate)`. It searches through `Manager.forEachWithin`, which checks every positioned entity until a `SpatialIndexSystem` (or `Manager.updateSpatialIndex`) runs, then only the grid cells around the entity; run that system in a routine step before the brains.
 - `Behavior<B>`: something the entity does.
   - A subclass declares its needs in its constructor with `requires(...)` and `requiresAbsent(...)`, then overrides the hooks
     `canStart`, `start`, `shouldKeepRunning`, `tick` and `stop`.

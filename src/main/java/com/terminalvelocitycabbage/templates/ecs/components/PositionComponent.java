@@ -1,9 +1,13 @@
 package com.terminalvelocitycabbage.templates.ecs.components;
 
-import com.terminalvelocitycabbage.engine.ecs.Component;
+import com.terminalvelocitycabbage.engine.ecs.SerializableComponent;
 import org.joml.Vector3f;
 
-public class PositionComponent implements Component {
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+
+public class PositionComponent implements SerializableComponent {
 
     Vector3f position;
 
@@ -24,6 +28,18 @@ public class PositionComponent implements Component {
     @Override
     public void setDefaults() {
         position = new Vector3f(0, 0, 0);
+    }
+
+    @Override
+    public void write(DataOutput out) throws IOException {
+        out.writeFloat(position.x);
+        out.writeFloat(position.y);
+        out.writeFloat(position.z);
+    }
+
+    @Override
+    public void read(DataInput in) throws IOException {
+        setPosition(in.readFloat(), in.readFloat(), in.readFloat());
     }
 
     public void setPosition(Vector3f position) {
