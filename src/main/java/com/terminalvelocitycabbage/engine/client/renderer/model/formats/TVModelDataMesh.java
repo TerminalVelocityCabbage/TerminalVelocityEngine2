@@ -15,6 +15,9 @@ import java.util.List;
 
 public class TVModelDataMesh extends DataMesh {
 
+    // Texels each face's UVs are pulled inward; far below a texel so the art is unchanged
+    private static final float UV_INSET = 0.01f;
+
     private final TVModel model;
     private final String layerName;
     private int[] indices;
@@ -137,10 +140,20 @@ public class TVModelDataMesh extends DataMesh {
             u[3] = tempU; v[3] = tempV;
         }
 
-        vertices.add(createVertex(format, transform, boneIndex, v0, u[0], v[0], textureSize, normal));
-        vertices.add(createVertex(format, transform, boneIndex, v1, u[1], v[1], textureSize, normal));
-        vertices.add(createVertex(format, transform, boneIndex, v2, u[2], v[2], textureSize, normal));
-        vertices.add(createVertex(format, transform, boneIndex, v3, u[3], v[3], textureSize, normal));
+        // Pull each corner's UV slightly toward the face center so edge fragments never round onto a neighboring (often transparent) texel and get discarded
+        float[] fu = new float[4];
+        float[] fv = new float[4];
+        float centerU = (u[0] + u[1] + u[2] + u[3]) / 4f;
+        float centerV = (v[0] + v[1] + v[2] + v[3]) / 4f;
+        for (int i = 0; i < 4; i++) {
+            fu[i] = u[i] + Math.signum(centerU - u[i]) * UV_INSET;
+            fv[i] = v[i] + Math.signum(centerV - v[i]) * UV_INSET;
+        }
+
+        vertices.add(createVertex(format, transform, boneIndex, v0, fu[0], fv[0], textureSize, normal));
+        vertices.add(createVertex(format, transform, boneIndex, v1, fu[1], fv[1], textureSize, normal));
+        vertices.add(createVertex(format, transform, boneIndex, v2, fu[2], fv[2], textureSize, normal));
+        vertices.add(createVertex(format, transform, boneIndex, v3, fu[3], fv[3], textureSize, normal));
 
         indices.add(baseIndex);
         indices.add(baseIndex + 1);
@@ -150,14 +163,14 @@ public class TVModelDataMesh extends DataMesh {
         indices.add(baseIndex);
     }
 
-    private Vertex createVertex(VertexFormat format, Matrix4f transform, int boneIndex, Vector3f pos, int u, int v, Vector2i textureSize, Vector3f normal) {
+    private Vertex createVertex(VertexFormat format, Matrix4f transform, int boneIndex, Vector3f pos, float u, float v, Vector2i textureSize, Vector3f normal) {
         Vector4f transformedPos = new Vector4f(pos, 1.0f).mul(transform);
         Vector4f transformedNormal = new Vector4f(normal, 0.0f).mul(transform);
         var vertex = new Vertex(format)
                 .setXYZPosition(transformedPos.x, transformedPos.y, transformedPos.z)
                 .setXYZNormal(transformedNormal.x, transformedNormal.y, transformedNormal.z)
                 .setRGBColor(1.0f, 1.0f, 1.0f)
-                .setUV((float) u / textureSize.x, (float) v / textureSize.y);
+                .setUV(u / textureSize.x, v / textureSize.y);
 
         if (format.hasComponent(VertexAttribute.BONE_INDEX)) {
             vertex.setBoneIndex(boneIndex);
