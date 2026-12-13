@@ -44,6 +44,13 @@ public class Entity implements Poolable {
         this.manager = manager;
     }
 
+    /**
+     * @return the manager of this entity, e.g. to query the entities around it
+     */
+    public Manager getManager() {
+        return manager;
+    }
+
     public <T extends Component> T addComponent(Class<T> componentClass) {
         if (hasComponent(componentClass)) {
             Log.warn("Tried to add component " + componentClass.getName() + " to entity with id " + getID() + " which already contains it");

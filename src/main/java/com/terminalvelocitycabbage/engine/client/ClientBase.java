@@ -117,6 +117,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(new InputHandlerRegistrationEvent(inputHandler)).now();
         eventBus.publish(new EntityComponentRegistrationEvent(manager)).now();
         eventBus.publish(new EntitySystemRegistrationEvent(manager)).now();
+        eventBus.publish(new MemoryTypeRegistrationEvent(memoryTypeRegistry, manager)).now();
         eventBus.publish(new RoutineRegistrationEvent(routineRegistry, manager, fileSystem)).now();
         var configureTexturesEvent = new ConfigureTexturesEvent(fileSystem);
         eventBus.publish(configureTexturesEvent).now();

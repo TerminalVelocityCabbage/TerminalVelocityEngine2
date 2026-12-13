@@ -284,6 +284,22 @@ public class ECSTests {
     }
 
     @Test
+    void freeingTheSubjectClearsItsRelationships() {
+        manager.registerRelationshipType("hates");
+        var entity1 = manager.createEntity();
+        var entity2 = manager.createEntity();
+        manager.addRelationship(entity1, "hates", entity2);
+        manager.freeEntity(entity1);
+        assertTrue(manager.getAllEntitiesThat("hates", entity2).isEmpty());
+    }
+
+    @Test
+    void removingAMissingRelationshipDoesNothing() {
+        manager.registerRelationshipType("hates");
+        manager.removeRelationship(manager.createEntity(), "hates", manager.createEntity());
+    }
+
+    @Test
     void removeRelationship() {
         manager.registerRelationshipType("hates");
         var entity1 = manager.createEntity();

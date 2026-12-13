@@ -4,6 +4,7 @@ import com.terminalvelocitycabbage.engine.client.scene.Scene;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
 import com.terminalvelocitycabbage.tvevents.EventBus;
 import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
+import com.terminalvelocitycabbage.engine.ai.MemoryType;
 import com.terminalvelocitycabbage.engine.graph.Routine;
 import com.terminalvelocitycabbage.engine.mod.Mod;
 import com.terminalvelocitycabbage.engine.networking.PacketRegistry;
@@ -18,6 +19,7 @@ public abstract class MainEntrypoint extends Entrypoint {
 
     //Game loop stuff
     protected final Registry<Routine> routineRegistry;
+    protected final Registry<MemoryType<?>> memoryTypeRegistry;
     protected final TickManager tickManager;
     protected final Manager manager;
     protected final Scheduler scheduler; //TODO determine if it makes sense to maintain schedulers here or not, also tick & update schedulers?
@@ -52,6 +54,7 @@ public abstract class MainEntrypoint extends Entrypoint {
         modRegistry = new Registry<>();
         fileSystem = new GameFileSystem();
         routineRegistry = new Registry<>();
+        memoryTypeRegistry = new Registry<>();
         packetRegistry = new PacketRegistry();
         sceneRegistry = new Registry<>();
         localizer = new Localizer(getFileSystem());
@@ -115,6 +118,10 @@ public abstract class MainEntrypoint extends Entrypoint {
 
     public Registry<Routine> getRoutineRegistry() {
         return routineRegistry;
+    }
+
+    public Registry<MemoryType<?>> getMemoryTypeRegistry() {
+        return memoryTypeRegistry;
     }
 
     public StateHandler getStateHandler() {

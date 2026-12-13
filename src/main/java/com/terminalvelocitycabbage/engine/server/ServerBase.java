@@ -83,6 +83,7 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(new GameStateRegistrationEvent(stateHandler)).now();
         eventBus.publish(new EntityComponentRegistrationEvent(manager)).now();
         eventBus.publish(new EntitySystemRegistrationEvent(manager)).now();
+        eventBus.publish(new MemoryTypeRegistrationEvent(memoryTypeRegistry, manager)).now();
         eventBus.publish(new RoutineRegistrationEvent(routineRegistry, manager, fileSystem)).now();
         eventBus.publish(new EntityTemplateRegistrationEvent(manager, fileSystem)).now();
         eventBus.publish(new LocalizedTextKeyRegistrationEvent(localizer.getTranslationRegistry())).now();

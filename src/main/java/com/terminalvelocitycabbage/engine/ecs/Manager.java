@@ -141,9 +141,19 @@ public class Manager {
      * @return the newly created entity
      */
     public Entity createEntity() {
+        return createEntity(UUID.randomUUID());
+    }
+
+    /**
+     * creates a new entity with a given id, e.g. one another side or a save file already gave it, so both refer to it the same way
+     *
+     * @param id the id of the new entity, which no active entity of this manager may already have
+     * @return the newly created entity
+     */
+    public Entity createEntity(UUID id) {
         Entity entity = entityPool.obtain();
         entity.setManager(this);
-        entity.setID(UUID.randomUUID());
+        entity.setID(id);
         activeEntities.put(entity.getID(), entity);
         return entity;
     }
@@ -168,7 +178,16 @@ public class Manager {
      * @return the newly created entity
      */
     public Entity createEntityFromTemplate(Identifier template) {
-        var entity = createEntity();
+        return createEntityFromTemplate(template, UUID.randomUUID());
+    }
+
+    /**
+     * creates a new entity with a given id from a template, see {@link #createEntity(UUID)}
+     *
+     * @return the newly created entity
+     */
+    public Entity createEntityFromTemplate(Identifier template, UUID id) {
+        var entity = createEntity(id);
         var templateEntityPair = getTemplateEntity(template);
         if (templateEntityPair == null) {
             Log.crash("Could not find entity template: " + template);
@@ -331,17 +350,15 @@ public class Manager {
     public void freeEntity(Entity entity) {
         entity.removeAllComponents();
         activeEntities.remove(entity.getID());
-        entityPool.free(entity);
-
+        // both directions, before the entity goes back to the pool, so no relationship names its object once it is reused
         for (String relationshipType : getRelationshipTypes()) {
-            Set<Entity> entities = getAllEntitiesThat(relationshipType, entity);
+            clearRelationships(entity, relationshipType);
+            Set<Entity> entities = inverseRelationships(relationshipType).remove(entity);
             if (entities != null) {
-                for (Entity entity2 : entities) {
-                    removeRelationship(entity2, relationshipType, entity);
-                }
+                for (Entity entity2 : entities) relationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity);
             }
-            entityRelationships.get(relationshipType).remove(entity);
         }
+        entityPool.free(entity);
     }
 
     /**
@@ -368,8 +385,8 @@ public class Manager {
      * @param entity2 The entity the relationship applies to
      */
     public void addRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        entityRelationships.get(relationshipType).computeIfAbsent(entity1, a -> ConcurrentHashMap.newKeySet()).add(entity2);
-        inverseEntityRelationships.get(relationshipType).computeIfAbsent(entity2, a -> ConcurrentHashMap.newKeySet()).add(entity1);
+        relationships(relationshipType).computeIfAbsent(entity1, a -> ConcurrentHashMap.newKeySet()).add(entity2);
+        inverseRelationships(relationshipType).computeIfAbsent(entity2, a -> ConcurrentHashMap.newKeySet()).add(entity1);
     }
 
     /**
@@ -380,8 +397,20 @@ public class Manager {
      * @param entity2 The entity the relationship applies to
      */
     public void removeRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        entityRelationships.get(relationshipType).get(entity1).remove(entity2);
-        inverseEntityRelationships.get(relationshipType).get(entity2).remove(entity1);
+        relationships(relationshipType).getOrDefault(entity1, Collections.emptySet()).remove(entity2);
+        inverseRelationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity1);
+    }
+
+    /**
+     * Removes every relationship of a type that entity has toward others
+     * Ex. entity (no longer) hates anyone
+     * @param entity The entity whose relationships to remove
+     * @param relationshipType The type of relationship
+     */
+    public void clearRelationships(Entity entity, String relationshipType) {
+        Set<Entity> entities = relationships(relationshipType).remove(entity);
+        if (entities == null) return;
+        for (Entity entity2 : entities) inverseRelationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity);
     }
 
     /**
@@ -392,7 +421,7 @@ public class Manager {
      * @return All entities that have a relationship towards the provided entity semantically
      */
     public Set<Entity> getAllEntitiesThat(String relationshipType, Entity entity) {
-        return inverseEntityRelationships.get(relationshipType).getOrDefault(entity, Collections.emptySet());
+        return inverseRelationships(relationshipType).getOrDefault(entity, Collections.emptySet());
     }
 
     /**
@@ -403,7 +432,7 @@ public class Manager {
      * @return all entities that entity has the given relationship with
      */
     public Set<Entity> getAllEntitiesThat(Entity entity, String relationshipType) {
-        return entityRelationships.get(relationshipType).getOrDefault(entity, Collections.emptySet());
+        return relationships(relationshipType).getOrDefault(entity, Collections.emptySet());
     }
 
     /**
@@ -415,7 +444,7 @@ public class Manager {
      * @return if a relationship between two entities exists
      */
     public boolean entityHasRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        return entityRelationships.get(relationshipType).getOrDefault(entity1, Collections.emptySet()).contains(entity2);
+        return relationships(relationshipType).getOrDefault(entity1, Collections.emptySet()).contains(entity2);
     }
 
     /**
@@ -430,6 +459,21 @@ public class Manager {
      */
     public Map<String, Map<Entity, Set<Entity>>> getInverseEntityRelationships() {
         return Collections.unmodifiableMap(inverseEntityRelationships);
+    }
+
+    // A registered relationship type's map, failing with its name instead of a NullPointerException for an unregistered one
+    private Map<Entity, Set<Entity>> relationships(String relationshipType) {
+        return registered(entityRelationships, relationshipType);
+    }
+
+    private Map<Entity, Set<Entity>> inverseRelationships(String relationshipType) {
+        return registered(inverseEntityRelationships, relationshipType);
+    }
+
+    private static Map<Entity, Set<Entity>> registered(Map<String, Map<Entity, Set<Entity>>> relationships, String relationshipType) {
+        var map = relationships.get(relationshipType);
+        if (map == null) throw new IllegalArgumentException("Unregistered relationship type: " + relationshipType);
+        return map;
     }
 
     public List<Class> getComponents() {

@@ -1,0 +1,63 @@
+# Terminal Velocity Engine 2 Entity AI
+
+Entities think with a `Brain` (`engine.ai`), modeled on SmartBrainLib. Sensors scan the world and write memories, and behaviors
+read those memories to decide what to do. Behaviors are grouped into activities, and one activity runs at a time.
+
+## Pieces
+
+- `MemoryType<T>`: a typed key, such as `MemoryType.of("mymod", "walk_target")`. A brain holds at most one value for each type,
+  optionally with a lifetime in ticks. Register each one with `MemoryTypeRegistrationEvent.registerMemoryType`.
+  - `MemoryType.entities("mymod", "targets")` makes a memory of a set of entities. It is kept as an ECS relationship from the
+    remembering entity, so a freed entity drops out of every memory by itself, and
+    `manager.getAllEntitiesThat(type.relationship(), entity)` finds every entity that remembers it.
+  - A brain learns its entity on its first tick, so it can only remember entities after that.
+- `Sensor<S>`: scans every `scanRate` ticks (20 by default) and writes the memories it declares in its constructor.
+  - Optional settings: `onlyScanIf(predicate)` and `afterScanning(callback)`.
+  - `NearbyEntitiesSensor` is a ready-made one: `.with(SomeComponent.class)`, `.radius(r)` and `.matching(predicate)`.
+- `Behavior<B>`: something the entity does.
+  - A subclass declares its needs in its constructor with `requires(...)` and `requiresAbsent(...)`, then overrides the hooks
+    `canStart`, `start`, `shouldKeepRunning`, `tick` and `stop`.
+  - A behavior stops in the same tick it started unless `shouldKeepRunning` says otherwise.
+  - Every behavior also takes these fluent settings:
+    - `runFor(ticks)`, `runFor(min, max)` or `noTimeout()`
+    - `cooldownFor(...)`
+    - `startCondition(predicate)` and `stopIf(predicate)`
+    - `whenStarting(callback)` and `whenStopping(callback)`
+- Groups (`templates.ai.behaviors`) are behaviors made of other behaviors:
+  - `FirstApplicable` runs the first child that can start.
+  - `OneRandom` runs a random child that can start.
+  - `Sequential` runs its children in order.
+  - `AllApplicable` runs every child that can start.
+  - The package also has `Idle` (does nothing for its runtime) and `CustomBehavior` (runs a callback when it starts).
+- `Activity`: a named set of behaviors.
+  - The core activity always runs. Idle runs when no other activity can.
+  - Other activities are added with `ActivityGroup.of(activity, behaviors...)`, plus `requires(memories...)` and
+    `clearsWhenStopped(memories...)`.
+
+## Each tick
+
+`Brain.tick(entity)` runs these steps in order:
+
+1. Forget expired memories.
+2. Tick the sensors.
+3. Start any behaviors of the core and current activities that can start.
+4. Tick the running behaviors, and stop those that are done.
+5. Switch to the first activity whose required memories are all present, or else to idle. The switch stops the old activity's
+   behaviors and clears the memories it lists.
+
+## ECS
+
+Give an entity a `BrainComponent` holding its brain, then run `BrainSystem` in a routine. Build a new brain for each entity,
+because behaviors and sensors keep that entity's state in their fields:
+
+```java
+Supplier<Brain> rabbit = () -> Brain.builder()
+        .sensors(new NearbyPlayersSensor().radius(12))
+        .core(new MoveToWalkTarget())
+        .idle(new AvoidEntity().within(5).safeAt(10),
+              new OneRandom(new SetRandomWalkTarget().radius(8), new Idle().runFor(40, 100)))
+        .build();
+```
+
+`Brain.debugInfo()` summarizes a brain for debugging: its activity, each sensor and when it next scans, each memory with its time
+left, and the running behaviors.
