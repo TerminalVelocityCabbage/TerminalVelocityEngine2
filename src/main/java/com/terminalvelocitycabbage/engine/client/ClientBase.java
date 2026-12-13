@@ -17,6 +17,7 @@ import com.terminalvelocitycabbage.engine.client.sound.SoundManager;
 import com.terminalvelocitycabbage.engine.client.ui.UIContext;
 import com.terminalvelocitycabbage.engine.client.window.InputCallbackListener;
 import com.terminalvelocitycabbage.engine.client.window.WindowManager;
+import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
@@ -59,6 +60,9 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     private final InputHandler inputHandler;
     private final InputCallbackListener inputCallbackListener;
     private final TickManager inputTickManager;
+
+    //Commands typed by the player, registered through CommandRegistrationEvent
+    private final CommandDispatcher commandDispatcher = new CommandDispatcher();
 
     //UI stuff
     private final UIContext uiContext;
@@ -115,6 +119,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         fileSystem.init();
         eventBus.publish(new GameStateRegistrationEvent(stateHandler)).now();
         eventBus.publish(new InputHandlerRegistrationEvent(inputHandler)).now();
+        eventBus.publish(new CommandRegistrationEvent(commandDispatcher)).now();
         eventBus.publish(new EntityComponentRegistrationEvent(manager)).now();
         eventBus.publish(new EntitySystemRegistrationEvent(manager)).now();
         eventBus.publish(new MemoryTypeRegistrationEvent(memoryTypeRegistry, manager)).now();
@@ -247,6 +252,10 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     public InputHandler getInputHandler() {
         return inputHandler;
+    }
+
+    public CommandDispatcher getCommandDispatcher() {
+        return commandDispatcher;
     }
 
     public UIContext getUIContext() {

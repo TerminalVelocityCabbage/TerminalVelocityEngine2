@@ -12,6 +12,7 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -28,6 +29,7 @@ public class InputHandler {
     Registry<Control> controlRegistry;
     Registry<Controller> controllerRegistry;
     List<Identifier> activeControllers;
+    Set<Identifier> capturedControllers; //null unless input is captured, see captureInput
     Scene lastProcessedScene;
 
     public InputHandler() {
@@ -78,13 +80,41 @@ public class InputHandler {
             }
         }
 
-        //Update controllers
+        //Update controllers, only the captured ones while input is captured. A capture that starts mid-update switches the
+        //rest off at once, but one that ends waits for the next update, so the key press that ended it isn't also read by the
+        //controllers it switches back on
+        var capturedAtStart = capturedControllers;
         activeControllers.forEach(identifier -> {
+            var captured = capturedControllers;
+            if ((capturedAtStart != null && !capturedAtStart.contains(identifier)) || (captured != null && !captured.contains(identifier))) return;
             var controller = controllerRegistry.get(identifier);
             if (controller != null) {
                 controller.processInputs();
             }
         });
+    }
+
+    /**
+     * Puts input in a captured state, like typing into a chat box: until {@link #releaseCapture()}, only the given
+     * controllers run and every other active controller is switched off, so keys typed aren't also game keybinds.
+     * @param controllers The identifiers of the controllers that keep running, usually the ones that end the capture
+     */
+    public void captureInput(Identifier... controllers) {
+        capturedControllers = Set.of(controllers);
+    }
+
+    /**
+     * Ends {@link #captureInput}, switching every active controller back on
+     */
+    public void releaseCapture() {
+        capturedControllers = null;
+    }
+
+    /**
+     * @return Whether input is captured, so most controllers are switched off
+     */
+    public boolean isInputCaptured() {
+        return capturedControllers != null;
     }
 
     private void processMouseKeyboardInputs(long deltaTime) {

@@ -2,6 +2,7 @@ package com.terminalvelocitycabbage.engine.server;
 
 import com.github.simplenet.Server;
 import com.terminalvelocitycabbage.engine.MainEntrypoint;
+import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
@@ -27,6 +28,9 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
     private String address;
     private int port;
     private boolean bound;
+
+    //Commands run by this server, registered through CommandRegistrationEvent
+    private final CommandDispatcher commandDispatcher = new CommandDispatcher();
 
     //Time
     long deltaTime;
@@ -81,6 +85,7 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(new ResourceSourceRegistrationEvent(fileSystem.getSourceRegistry(), getInstance())).now();
         fileSystem.init();
         eventBus.publish(new GameStateRegistrationEvent(stateHandler)).now();
+        eventBus.publish(new CommandRegistrationEvent(commandDispatcher)).now();
         eventBus.publish(new EntityComponentRegistrationEvent(manager)).now();
         eventBus.publish(new EntitySystemRegistrationEvent(manager)).now();
         eventBus.publish(new MemoryTypeRegistrationEvent(memoryTypeRegistry, manager)).now();
@@ -159,6 +164,10 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
      */
     public void stop() {
         shouldStop = true;
+    }
+
+    public CommandDispatcher getCommandDispatcher() {
+        return commandDispatcher;
     }
 
     public void setAddress(String address) {
