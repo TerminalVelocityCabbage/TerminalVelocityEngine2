@@ -21,6 +21,8 @@ public class UIClickController extends BooleanController {
 
     @Override
     public void act() {
+        // the UI reads whether the left button is held to drag scrollbars and selections
+        if (button == MouseInput.Button.LEFT_CLICK) ClientBase.getInstance().getUIContext().setLeftDown(isEnabled());
         if (isEnabled()) {
             boolean justPressed = false;
             for (Control control : controls) {

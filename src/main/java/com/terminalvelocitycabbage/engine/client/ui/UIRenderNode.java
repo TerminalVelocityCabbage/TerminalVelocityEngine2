@@ -5,6 +5,7 @@ import com.terminalvelocitycabbage.tvevents.EventBus;
 import com.terminalvelocitycabbage.engine.client.renderer.RenderGraph;
 import com.terminalvelocitycabbage.engine.client.renderer.materials.Atlas;
 import com.terminalvelocitycabbage.engine.client.renderer.materials.Texture;
+import com.terminalvelocitycabbage.engine.client.input.types.MouseInput;
 import com.terminalvelocitycabbage.engine.client.renderer.shader.ShaderProgramConfig;
 import com.terminalvelocitycabbage.engine.client.scene.Scene;
 import com.terminalvelocitycabbage.engine.client.ui.data.*;
@@ -27,8 +28,11 @@ import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.StringJoiner;
 
 import static org.lwjgl.nanovg.NanoVG.*;
 import static org.lwjgl.opengl.GL11.*;
@@ -44,6 +48,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     private Map<Integer, Integer> declarationOrderCache;
 
     private final Map<Integer, Integer> nvgImageCache = new HashMap<>();
+    private final Set<Integer> selectableIds = new HashSet<>(); // the ids declared with selectableText this frame
 
     private int getOrCreateNvgImage(long nvg, Texture texture) {
         int textureId = texture.getTextureID();
@@ -96,6 +101,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
 
         sortedFloatingCache = null;
         declarationOrderCache = null;
+        selectableIds.clear();
 
         UIContext context = getUIContext();
         context.beginFrame(properties.getWidth(), properties.getHeight());
@@ -116,6 +122,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         // 4. Render
         long nvg = ClientBase.getInstance().getNvgContext();
 
+        updateSelection(nvg, context);
         nvgBeginFrame(nvg, properties.getWidth(), properties.getHeight(), 1.0f); // TODO devicePixelRatio
         renderElement(nvg, context.getRootElement());
         nvgEndFrame(nvg);
@@ -207,6 +214,24 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     protected UIElement text(int id, String text, TextElementConfig props) {
         getUIContext().addTextElement(id, text, props);
         return new UIElement(id, getUIContext());
+    }
+
+    /**
+     * Declares a text element the player can select by dragging across it, from one selectable text element to another,
+     * and copy (see {@link UIContext#copySelectionToClipboard()}). Selectable text must be left aligned, and this node must
+     * listen for {@link UIClickEvent} with a UIClickController for the left button running.
+     * @param id The ID for this element, which keeps the selection on it while the text around it changes.
+     * @param text The string to display.
+     * @param props The configuration properties for the text.
+     * @return A handle to the declared element.
+     */
+    protected UIElement selectableText(int id, String text, TextElementConfig props) {
+        selectableIds.add(id);
+        return text(id, text, props);
+    }
+
+    protected UIElement selectableText(String idLabel, String text, TextElementConfig props) {
+        return selectableText(id(idLabel), text, props);
     }
 
     protected UIElement image(String props) {
@@ -356,10 +381,27 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
             scrollPct.setValue(0f);
         }
 
-        float contentOffset = scrollPct.getValue() * scrollableRange;
-
         float scrollbarHeight = contentHeight > 0 ? (containerHeight * (containerHeight / contentHeight)) : containerHeight;
         scrollbarHeight = Math.max(Math.min(containerHeight, 20f), Math.min(containerHeight, scrollbarHeight));
+
+        // Dragging the scrollbar: a press on it grabs it where the pointer is on it, and while the button stays down the bar
+        // follows the pointer, wherever on screen that goes
+        int scrollbarId = getUIContext().hashString(id + "_scrollbar", 0, id);
+        State<Boolean> dragging = useState(id + "_scroll_dragging", false);
+        State<Float> grabOffset = useState(id + "_scroll_grab", 0f);
+        float pointerY = getUIContext().getInputState().getMousePosition().y;
+        if (!getUIContext().getInputState().isLeftDown()) {
+            dragging.setValue(false);
+        } else if (scrollableRange > 0 && heardEvent(scrollbarId, UIClickEvent.EVENT) != null) {
+            dragging.setValue(true);
+            grabOffset.setValue(pointerY - new UIElement(scrollbarId, getUIContext()).y());
+        }
+        float track = containerHeight - scrollbarHeight;
+        if (dragging.getValue() && scrollableRange > 0 && track > 0) {
+            scrollPct.setValue(Math.max(0f, Math.min(1f, (pointerY - grabOffset.getValue() - containerElement.y()) / track)));
+        }
+
+        float contentOffset = scrollPct.getValue() * scrollableRange;
 
         float scrollbarOffset = scrollPct.getValue() * (containerHeight - scrollbarHeight);
 
@@ -675,6 +717,93 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         }
     }
 
+    // A selectable text element in the laid out tree, and the part of it that shows: its box cut down by every clipping
+    // container around it (left, top, right, bottom)
+    private record Selectable(LayoutElement element, float[] visible) {
+    }
+
+    // Selecting text: a left press on selectable text starts a selection, dragging moves its end (to the nearest text when the
+    // pointer leaves it), and a press elsewhere clears it. Also keeps the text that is selected, for copying. Runs after layout,
+    // so points are tested against where the text is drawn this frame
+    private void updateSelection(long nvg, UIContext context) {
+        if (selectableIds.isEmpty()) return;
+        var selectables = new ArrayList<Selectable>();
+        gatherSelectables(context.getRootElement(), new float[]{-Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, selectables);
+        var order = new HashMap<Integer, Integer>();
+        for (int i = 0; i < selectables.size(); i++) order.put(selectables.get(i).element().id(), i);
+        var selection = context.getSelection();
+        selection.setOrder(order);
+
+        for (Event event : heardEvents(UIClickEvent.EVENT)) {
+            if (event instanceof UIClickEvent click && click.getButton() == MouseInput.Button.LEFT_CLICK) {
+                selection.start(pointAt(nvg, selectables, click.getPosition(), true));
+            }
+        }
+        var input = context.getInputState();
+        if (!input.isLeftDown()) {
+            selection.stopDragging();
+        } else if (selection.isDragging()) {
+            var point = pointAt(nvg, selectables, input.getMousePosition(), false);
+            if (point != null) selection.dragTo(point);
+        }
+
+        var selected = new StringJoiner("\n");
+        for (var selectable : selectables) {
+            var text = selectable.element().text();
+            int[] range = selection.rangeIn(selectable.element().id(), text.length());
+            if (range != null) selected.add(text.substring(range[0], range[1]));
+        }
+        selection.setText(selected.toString());
+    }
+
+    // The selectable text elements under this one in declaration order, with what part of each is visible
+    private void gatherSelectables(LayoutElement element, float[] clip, List<Selectable> out) {
+        if (element == null) return;
+        float x0 = Math.max(clip[0], element.getX()), y0 = Math.max(clip[1], element.getY());
+        float x1 = Math.min(clip[2], element.getX() + element.getWidth()), y1 = Math.min(clip[3], element.getY() + element.getHeight());
+        if (element.isText()) {
+            if (selectableIds.contains(element.id())) out.add(new Selectable(element, new float[]{x0, y0, x1, y1}));
+            return;
+        }
+        boolean clipping = element.declaration() != null && element.declaration().clip() != null && (element.declaration().clip().horizontal() || element.declaration().clip().vertical());
+        var childClip = clipping ? new float[]{x0, y0, x1, y1} : clip;
+        for (LayoutElement child : element.children()) gatherSelectables(child, childClip, out);
+    }
+
+    // The character the point is at: in the visible part of a selectable text when it has to be, otherwise in the nearest one
+    private UISelection.Point pointAt(long nvg, List<Selectable> selectables, Vector2f point, boolean inside) {
+        Selectable nearest = null;
+        float nearestY = Float.MAX_VALUE, nearestX = Float.MAX_VALUE;
+        for (var selectable : selectables) {
+            var v = selectable.visible();
+            if (v[2] <= v[0] || v[3] <= v[1]) continue; // scrolled out of view
+            float dy = point.y < v[1] ? v[1] - point.y : Math.max(0, point.y - v[3]);
+            float dx = point.x < v[0] ? v[0] - point.x : Math.max(0, point.x - v[2]);
+            if (dy < nearestY || (dy == nearestY && dx < nearestX)) {
+                nearest = selectable;
+                nearestY = dy;
+                nearestX = dx;
+            }
+        }
+        if (nearest == null || (inside && (nearestY > 0 || nearestX > 0))) return null;
+        var element = nearest.element();
+        prepareFont(nvg, element.textConfig());
+        var rows = new TextRows(nvg, element.text(), element.textConfig(), element.getX(), element.getY(), element.getWidth());
+        return new UISelection.Point(element.id(), rows.indexAt(point.x, point.y, element.getY()));
+    }
+
+    // Sets the NanoVG font state for measuring a text element's characters: its font, left and top aligned
+    private void prepareFont(long nvg, TextElementConfig config) {
+        nvgFontSize(nvg, config.fontSize());
+        nvgTextLetterSpacing(nvg, config.letterSpacing());
+        nvgTextLineHeight(nvg, config.lineHeight() > 0 ? config.lineHeight() / (float) config.fontSize() : 1.0f);
+        if (config.fontIdentifier() != null) {
+            ClientBase.getInstance().getFontRegistry().get(config.fontIdentifier()).getOrLoadFont(nvg);
+            nvgFontFace(nvg, config.fontIdentifier().toString());
+        }
+        nvgTextAlign(nvg, NVG_ALIGN_TOP | NVG_ALIGN_LEFT);
+    }
+
     private void collectElementData(LayoutElement element, Map<Integer, UIElementData> dataMap) {
         if (element == null) return;
         dataMap.put(element.id(), new UIElementData(
@@ -868,6 +997,16 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
                 case RIGHT -> NVG_ALIGN_RIGHT;
             };
             nvgTextAlign(nvg, align);
+
+            // the selected part of selectable text, behind the text
+            int[] selected = selectableIds.contains(element.id()) && config.textAlignment() == UI.TextAlignment.LEFT
+                    ? getUIContext().getSelection().rangeIn(element.id(), element.text().length()) : null;
+            if (selected != null) {
+                NVGColor highlight = NVGColor.malloc(stack);
+                nvgRGBAf(0.3f, 0.5f, 1f, 0.5f, highlight);
+                nvgFillColor(nvg, highlight);
+                new TextRows(nvg, element.text(), config, element.getX(), element.getY(), element.getWidth()).highlight(nvg, selected[0], selected[1]);
+            }
 
             NVGColor color = NVGColor.malloc(stack);
             if (config.textColor() != null) {

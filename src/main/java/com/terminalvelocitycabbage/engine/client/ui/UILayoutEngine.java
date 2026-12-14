@@ -68,10 +68,9 @@ public class UILayoutEngine {
         // Note: we check both width and height to be 0, but fit/fixed might have set them already
         // However, standard layout pass skips floating elements completely in calculatePositions,
         // so we must ensure they have their final sizes here before positioning.
-        if (element.getWidth() == 0 && element.getHeight() == 0) {
-            element.setWidth(element.getPreferredWidth());
-            element.setHeight(element.getPreferredHeight());
-        }
+        // each axis on its own: a fixed width with a fit height has its height set by the fit pass but its width still at 0
+        if (element.getWidth() == 0) element.setWidth(element.getPreferredWidth());
+        if (element.getHeight() == 0) element.setHeight(element.getPreferredHeight());
 
         // Before positioning children, we must ensure they have their sizes and relative positions calculated
         // calculatePositions(element) was skipped for floating elements in Pass 2

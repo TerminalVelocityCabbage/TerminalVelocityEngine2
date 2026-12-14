@@ -7,6 +7,7 @@ import com.terminalvelocitycabbage.engine.client.ui.data.configs.TextElementConf
 import com.terminalvelocitycabbage.engine.event.Event;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.state.State;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
 
@@ -39,9 +40,27 @@ public class UIContext {
     private final Map<String, ElementDeclaration> elementDeclarationCache = new HashMap<>();
     private final Map<String, TextElementConfig> textElementConfigCache = new HashMap<>();
 
+    private final UISelection selection = new UISelection();
+    private volatile boolean leftDown; // set from the input thread by UIClickController
+
     public UIContext() {
         autoIdCounterStack.push(0);
         hookIndexStack.push(0);
+    }
+
+    public void setLeftDown(boolean leftDown) {
+        this.leftDown = leftDown;
+    }
+
+    public UISelection getSelection() {
+        return selection;
+    }
+
+    // Puts the selected text on the clipboard; GLFW wants this on the main thread, where input controllers run
+    public void copySelectionToClipboard() {
+        var text = selection.getText();
+        long window = ClientBase.getInstance().getWindowManager().getFocusedWindow();
+        if (!text.isEmpty() && window != -1) GLFW.glfwSetClipboardString(window, text);
     }
 
     public void listenTo(Class<? extends Event> eventClass) {
@@ -128,6 +147,7 @@ public class UIContext {
         // Update continuous state
         var listener = ClientBase.getInstance().getInputCallbackListener();
         currentInputState.getMousePosition().set((float)listener.getMouseX(), (float)listener.getMouseY());
+        currentInputState.setLeftDown(leftDown);
 
         idStack.clear();
         autoIdCounterStack.clear();
