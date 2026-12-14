@@ -10,10 +10,10 @@ import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Easing;
 import com.terminalvelocitycabbage.templates.ecs.components.AnimationControllerComponent;
 
-import java.util.HashMap;
-import java.util.Map;
-
 public class AnimationSystem extends System {
+
+    // each animation's base target influence, in the order of its controller's animations; reused so updates allocate nothing per entity
+    private float[] baseTargets = new float[0];
 
     @Override
     public void update(Manager manager, float deltaTime) {
@@ -29,7 +29,8 @@ public class AnimationSystem extends System {
 
             // 1. Evaluate base target influence for each animation and find max override priority
             int maxOverridePriority = -1;
-            Map<String, Float> baseTargets = new HashMap<>();
+            if (baseTargets.length < controller.animations().size()) baseTargets = new float[controller.animations().size()];
+            int index = 0;
 
             for (TVAnimationController.TVAnimationControllerAnimation anim : controller.animations().values()) {
                 AnimationControllerComponent.AnimationState state = component.getAnimationStates().get(anim.animation());
@@ -55,7 +56,7 @@ public class AnimationSystem extends System {
                 } else {
                     baseTarget = 1.0f;
                 }
-                baseTargets.put(anim.animation(), baseTarget);
+                baseTargets[index++] = baseTarget;
 
                 // Check for override
                 float currentInfluence = state == null ? 0 : state.getInfluence();
@@ -70,9 +71,10 @@ public class AnimationSystem extends System {
             }
 
             // 2. Process animations
+            index = 0; // the same map iterated again, unmodified, so in the same order
             for (TVAnimationController.TVAnimationControllerAnimation anim : controller.animations().values()) {
                 AnimationControllerComponent.AnimationState state = component.getAnimationStates().computeIfAbsent(anim.animation(), k -> new AnimationControllerComponent.AnimationState());
-                float nextTarget = baseTargets.get(anim.animation());
+                float nextTarget = baseTargets[index++];
 
                 // Handle progress (overrides time)
                 boolean isProgressControlled = anim.progress().isPresent();

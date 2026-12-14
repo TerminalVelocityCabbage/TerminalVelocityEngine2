@@ -8,9 +8,10 @@ import com.terminalvelocitycabbage.templates.ecs.components.AnimationControllerC
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
-//TODO refactor this to reduce allocations - this may get expensive fast
 public class TVAnimationEvaluator {
 
     public static Matrix4f[] evaluate(TVAnimation animation, float time, Skeleton skeleton) {
@@ -28,7 +29,7 @@ public class TVAnimationEvaluator {
         if (boneMatrices[boneIndex] != null) return boneMatrices[boneIndex];
 
         Skeleton.SkeletonBone bone = skeleton.bones().get(boneName);
-        Matrix4f localTransform = calculateLocalTransform(bone);
+        Matrix4f localTransform = calculateLocalTransform(bone, new Matrix4f());
 
         if (animation != null) {
             float duration = animation.metadata().duration();
@@ -38,10 +39,10 @@ public class TVAnimationEvaluator {
             if (defaultLayer != null) {
                 TVAnimation.TVAnimationKeyframe keyframes = defaultLayer.keyframes().get(boneName);
                 if (keyframes != null) {
-                    Vector3f animPos = evaluateTransform(keyframes.positions(), t);
-                    Vector3f animRot = evaluateTransform(keyframes.rotations(), t);
-                    Vector3f animScale = evaluateTransform(keyframes.grows(), t);
-                    Vector3f animOffset = evaluateTransform(keyframes.offsets(), t);
+                    Vector3f animPos = evaluateTransform(keyframes.positions(), t, new Vector3f());
+                    Vector3f animRot = evaluateTransform(keyframes.rotations(), t, new Vector3f());
+                    Vector3f animScale = evaluateTransform(keyframes.grows(), t, new Vector3f());
+                    Vector3f animOffset = evaluateTransform(keyframes.offsets(), t, new Vector3f());
 
                     applyAnimationToTransform(localTransform, animPos, animRot, animScale, animOffset, bone.size());
                 }
@@ -58,77 +59,79 @@ public class TVAnimationEvaluator {
         return globalTransform;
     }
 
-    public static Matrix4f[] evaluate(AnimationControllerComponent component, Skeleton skeleton) {
-        Matrix4f[] boneMatrices = new Matrix4f[skeleton.bones().size()];
+    // An animation a controller is playing, with its default layer and time looked up once per evaluation rather than per bone
+    private record Playing(TVAnimation.TVAnimationLayer layer, float time, float influence) {}
+
+    // One controller evaluation's state: the animations playing, the bones posed so far, and scratch vectors every bone reuses
+    private record Pose(Skeleton skeleton, List<Playing> playing, Matrix4f[] boneMatrices, boolean[] posed,
+                        Vector3f position, Vector3f rotation, Vector3f scale, Vector3f offset, Vector3f sample) {}
+
+    // Poses skeleton for component's animation states into boneMatrices (one matrix per bone, overwritten) and returns it
+    public static Matrix4f[] evaluate(AnimationControllerComponent component, Skeleton skeleton, Matrix4f[] boneMatrices) {
         var animationRegistry = ClientBase.getInstance().getTvAnimationRegistry();
-
-        for (String boneName : skeleton.bones().keySet()) {
-            evaluateBone(boneName, component, skeleton, boneMatrices, animationRegistry);
-        }
-
-        return boneMatrices;
-    }
-
-    private static Matrix4f evaluateBone(String boneName, AnimationControllerComponent component, Skeleton skeleton, Matrix4f[] boneMatrices, com.terminalvelocitycabbage.engine.registry.Registry<TVAnimation> animationRegistry) {
-        int boneIndex = skeleton.boneIndices().get(boneName);
-        if (boneMatrices[boneIndex] != null) return boneMatrices[boneIndex];
-
-        Skeleton.SkeletonBone bone = skeleton.bones().get(boneName);
-        Matrix4f localTransform = calculateLocalTransform(bone);
-
-        Vector3f totalAnimPos = new Vector3f(0, 0, 0);
-        Vector3f totalAnimRot = new Vector3f(0, 0, 0);
-        Vector3f totalAnimScale = new Vector3f(0, 0, 0);
-        Vector3f totalAnimOffset = new Vector3f(0, 0, 0);
-
+        var playing = new ArrayList<Playing>();
         for (var stateEntry : component.getAnimationStates().entrySet()) {
-            String animName = stateEntry.getKey();
             var state = stateEntry.getValue();
             if (state.getInfluence() <= 0) continue;
 
-            TVAnimation animation = animationRegistry.get(Identifier.fromString(animName, "animation"));
-            if (animation == null) {
-                continue;
-            }
+            TVAnimation animation = animationRegistry.get(Identifier.fromString(stateEntry.getKey(), "animation"));
+            if (animation == null) continue;
+            TVAnimation.TVAnimationLayer defaultLayer = animation.layers().get("default");
+            if (defaultLayer == null) continue;
 
             float duration = animation.metadata().duration();
             float t = duration == 0 ? 0 : animation.metadata().looping() ? state.getCurrentTime() % duration : Math.min(state.getCurrentTime(), duration);
             if (animation.metadata().looping() && t == 0 && state.getCurrentTime() > 0) t = duration;
-            TVAnimation.TVAnimationLayer defaultLayer = animation.layers().get("default");
-            if (defaultLayer != null) {
-                TVAnimation.TVAnimationKeyframe keyframes = defaultLayer.keyframes().get(boneName);
-                if (keyframes != null) {
-                    Vector3f animPos = evaluateTransform(keyframes.positions(), t);
-                    Vector3f animRot = evaluateTransform(keyframes.rotations(), t);
-                    Vector3f animScale = evaluateTransform(keyframes.grows(), t);
-                    Vector3f animOffset = evaluateTransform(keyframes.offsets(), t);
-
-                    totalAnimPos.add(new Vector3f(animPos).mul(state.getInfluence()));
-                    totalAnimRot.add(new Vector3f(animRot).mul(state.getInfluence()));
-                    totalAnimScale.add(new Vector3f(animScale).mul(state.getInfluence()));
-                    totalAnimOffset.add(new Vector3f(animOffset).mul(state.getInfluence()));
-                }
-            }
+            playing.add(new Playing(defaultLayer, t, state.getInfluence()));
         }
 
-        applyAnimationToTransform(localTransform, totalAnimPos, totalAnimRot, totalAnimScale, totalAnimOffset, bone.size());
-
-        Matrix4f parentTransform = new Matrix4f();
-        if (bone.parent().isPresent() && skeleton.bones().containsKey(bone.parent().get())) {
-            parentTransform = evaluateBone(bone.parent().get(), component, skeleton, boneMatrices, animationRegistry);
+        var pose = new Pose(skeleton, playing, boneMatrices, new boolean[boneMatrices.length],
+                new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f(), new Vector3f());
+        for (String boneName : skeleton.bones().keySet()) {
+            evaluateBone(boneName, pose);
         }
-
-        Matrix4f globalTransform = new Matrix4f(parentTransform).mul(localTransform);
-        boneMatrices[boneIndex] = globalTransform;
-        return globalTransform;
+        return boneMatrices;
     }
 
-    private static Matrix4f calculateLocalTransform(Skeleton.SkeletonBone bone) {
-        Matrix4f localTransform = new Matrix4f();
-        localTransform.translate(bone.position());
-        localTransform.rotateZYX((float) Math.toRadians(bone.rotation().z()), (float) Math.toRadians(bone.rotation().y()), (float) Math.toRadians(bone.rotation().x()));
-        localTransform.translate(bone.offset());
-        return localTransform;
+    // Writes the bone's model-space matrix (parent's times its own animated local one) into its slot, posing its parents first
+    private static Matrix4f evaluateBone(String boneName, Pose pose) {
+        int boneIndex = pose.skeleton().boneIndices().get(boneName);
+        Matrix4f transform = pose.boneMatrices()[boneIndex];
+        if (pose.posed()[boneIndex]) return transform;
+
+        Skeleton.SkeletonBone bone = pose.skeleton().bones().get(boneName);
+        calculateLocalTransform(bone, transform);
+
+        // influence-weighted sum of every playing animation's keyframes for this bone
+        pose.position().zero();
+        pose.rotation().zero();
+        pose.scale().zero();
+        pose.offset().zero();
+        // indexed: the recursion keeps an iterator from being optimized away, which allocated one per bone
+        for (int i = 0; i < pose.playing().size(); i++) {
+            var playing = pose.playing().get(i);
+            TVAnimation.TVAnimationKeyframe keyframes = playing.layer().keyframes().get(boneName);
+            if (keyframes == null) continue;
+            pose.position().fma(playing.influence(), evaluateTransform(keyframes.positions(), playing.time(), pose.sample()));
+            pose.rotation().fma(playing.influence(), evaluateTransform(keyframes.rotations(), playing.time(), pose.sample()));
+            pose.scale().fma(playing.influence(), evaluateTransform(keyframes.grows(), playing.time(), pose.sample()));
+            pose.offset().fma(playing.influence(), evaluateTransform(keyframes.offsets(), playing.time(), pose.sample()));
+        }
+        applyAnimationToTransform(transform, pose.position(), pose.rotation(), pose.scale(), pose.offset(), bone.size());
+
+        // marked before the parent is posed, which reuses the scratch vectors but never this bone's matrix
+        pose.posed()[boneIndex] = true;
+        if (bone.parent().isPresent() && pose.skeleton().bones().containsKey(bone.parent().get())) {
+            transform.mulLocal(evaluateBone(bone.parent().get(), pose));
+        }
+        return transform;
+    }
+
+    // Sets dest to the bone's rest transform relative to its parent
+    private static Matrix4f calculateLocalTransform(Skeleton.SkeletonBone bone, Matrix4f dest) {
+        return dest.translation(bone.position())
+                .rotateZYX((float) Math.toRadians(bone.rotation().z()), (float) Math.toRadians(bone.rotation().y()), (float) Math.toRadians(bone.rotation().x()))
+                .translate(bone.offset());
     }
 
     private static void applyAnimationToTransform(Matrix4f localTransform, Vector3f animPos, Vector3f animRot, Vector3f animScale, Vector3f animOffset, Vector3f boneSize) {
@@ -143,8 +146,9 @@ public class TVAnimationEvaluator {
         localTransform.translate(animOffset);
     }
 
-    private static Vector3f evaluateTransform(Map<Float, TVAnimation.TVAnimationBoneTransformation> keyframes, float t) {
-        if (keyframes.isEmpty()) return new Vector3f(0, 0, 0);
+    // Writes the keyframes' value at time t into dest and returns it
+    private static Vector3f evaluateTransform(Map<Float, TVAnimation.TVAnimationBoneTransformation> keyframes, float t, Vector3f dest) {
+        if (keyframes.isEmpty()) return dest.zero();
 
         Map.Entry<Float, TVAnimation.TVAnimationBoneTransformation> prev = null;
         Map.Entry<Float, TVAnimation.TVAnimationBoneTransformation> next = null;
@@ -162,23 +166,17 @@ public class TVAnimationEvaluator {
         if (prev == null) {
             // If we are before the first keyframe, we might want to wrap to the last one if looping
             // But for now let's just use the first keyframe's value
-            return keyframes.values().iterator().next().value();
+            return dest.set(keyframes.values().iterator().next().value());
         }
         if (next == null) {
             // If we are after the last keyframe, we use the last keyframe's value
-            return prev.getValue().value();
+            return dest.set(prev.getValue().value());
         }
 
         float progress = (t - prev.getKey()) / (next.getKey() - prev.getKey());
 
-        Vector3f start = prev.getValue().value();
-        Vector3f end = next.getValue().value();
-
         // Use the easing function defined at the TARGET keyframe (next)
-        Easing.Direction direction = next.getValue().direction();
-        Easing.Function function = next.getValue().function();
-
-        float e = Easing.ease(direction, function, progress);
-        return new Vector3f(start).lerp(end, e);
+        float e = Easing.ease(next.getValue().direction(), next.getValue().function(), progress);
+        return dest.set(prev.getValue().value()).lerp(next.getValue().value(), e);
     }
 }

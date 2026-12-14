@@ -16,6 +16,7 @@ public class AnimationControllerComponent implements Component {
     private Identifier controllerIdentifier;
     private final Map<String, AnimationState> animationStates = new HashMap<>();
     private final Set<String> activeTriggers = new HashSet<>();
+    private Matrix4f[] boneMatrices; // reused by getBoneMatrices, so posing allocates nothing per frame
 
     @Override
     public void parseComponentField(String field, String value) {
@@ -29,6 +30,7 @@ public class AnimationControllerComponent implements Component {
         this.controllerIdentifier = null;
         this.animationStates.clear();
         this.activeTriggers.clear();
+        this.boneMatrices = null;
     }
 
     public Identifier getControllerIdentifier() {
@@ -51,8 +53,14 @@ public class AnimationControllerComponent implements Component {
         return activeTriggers;
     }
 
+    // This entity's pose for model now. The array and its matrices are reused by the next call, so upload or copy them first
     public Matrix4f[] getBoneMatrices(Model model) {
-        return TVAnimationEvaluator.evaluate(this, model.skeleton());
+        int bones = model.skeleton().bones().size();
+        if (boneMatrices == null || boneMatrices.length != bones) {
+            boneMatrices = new Matrix4f[bones];
+            for (int i = 0; i < bones; i++) boneMatrices[i] = new Matrix4f();
+        }
+        return TVAnimationEvaluator.evaluate(this, model.skeleton(), boneMatrices);
     }
 
     public static class AnimationState {
