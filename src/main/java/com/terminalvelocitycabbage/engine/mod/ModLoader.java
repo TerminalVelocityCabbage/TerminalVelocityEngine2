@@ -74,7 +74,12 @@ public class ModLoader {
             //Set the private fields of this mod's entrypoint to this mod with reflection
             setModEntrypointMod(mod.getEntrypoint(), mod);
 
-            unsortedMods.put(mod.getModInfo().getNamespace(), mod);
+            //Two mods with one namespace would overwrite each other's content, and renaming either would break worlds saved with it
+            Mod duplicate = unsortedMods.put(mod.getModInfo().getNamespace(), mod);
+            if (duplicate != null) {
+                Log.crash("Duplicate mod namespace", new RuntimeException("Two mods use the namespace '" + mod.getModInfo().getNamespace()
+                        + "': " + duplicate.getJarFile().getName() + " and " + jarFile.getName() + ". Remove one of them."));
+            }
         }
 
         // Loop through all mods and check for dependencies

@@ -1,3 +1,6 @@
 [submodule "TVEvents"]
 	path = TVEvents
 	url = https://github.com/TerminalVelocityCabbage/TVEvents.git
+[submodule "TVScript"]
+	path = TVScript
+	url = https://github.com/TerminalVelocityCabbage/TVScript.git
