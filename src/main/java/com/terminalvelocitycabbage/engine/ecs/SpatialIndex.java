@@ -22,7 +22,9 @@ final class SpatialIndex {
     void rebuild(Manager manager) {
         cells.clear();
         for (var entity : manager.getEntitiesWith(PositionComponent.class)) {
-            var position = entity.getComponentUnsafe(PositionComponent.class).getPosition();
+            var component = entity.getComponentUnsafe(PositionComponent.class);
+            if (component == null) continue; //Another thread is still adding it: indexed at the next rebuild
+            var position = component.getPosition();
             cells.computeIfAbsent(key(cell(position.x), cell(position.y), cell(position.z)), _ -> new ArrayList<>()).add(entity);
         }
         built = true;

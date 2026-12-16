@@ -27,6 +27,14 @@ public class BlockbenchAnimationConverter {
             return;
         }
 
+        // the model the animation is for, already converted: its bone sizes turn Blockbench scales into grow
+        Optional<Path> modelPath = FileDialogs.openFile("Select the converted TVE Model it animates (.model.toml)", null, "*.model.toml");
+        if (modelPath.isEmpty()) {
+            System.out.println("No model file selected. Aborting.");
+            return;
+        }
+        Map<String, List<Number>> boneSizes = readBoneSizes(modelPath.get());
+
         JsonFormat jsonFormat = JsonFormat.minimalInstance();
         try (FileConfig jsonConfig = FileConfig.builder(inputPath.get(), jsonFormat).build()) {
             jsonConfig.load();
@@ -66,7 +74,7 @@ public class BlockbenchAnimationConverter {
                 }
 
                 System.out.println("Converting animation: " + animationName);
-                Config tveAnimation = convertToTveAnimation(animationName, animConfig);
+                Config tveAnimation = convertToTveAnimation(animationName, animConfig, boneSizes);
                 Path outputPath = finalOutputDir.resolve(fileName + ".animation.toml");
                 saveTveAnimation(tveAnimation, outputPath);
             }
@@ -75,7 +83,18 @@ public class BlockbenchAnimationConverter {
         }
     }
 
-    private static Config convertToTveAnimation(String name, Config bbAnim) {
+    // Each bone's size in a TVE model, for the bones that have one (those with cubes)
+    static Map<String, List<Number>> readBoneSizes(Path modelPath) {
+        Map<String, List<Number>> sizes = new HashMap<>();
+        try (FileConfig model = FileConfig.of(modelPath, TomlFormat.instance())) {
+            model.load();
+            List<Config> bones = model.getOrElse("bone", List.of());
+            for (Config bone : bones) if (bone.contains("size")) sizes.put(bone.get("name"), bone.get("size"));
+        }
+        return sizes;
+    }
+
+    static Config convertToTveAnimation(String name, Config bbAnim, Map<String, List<Number>> boneSizes) {
         Config.setInsertionOrderPreserved(true);
         Config toml = TomlFormat.instance().createConfig();
 
@@ -103,17 +122,17 @@ public class BlockbenchAnimationConverter {
                 String boneName = boneEntry.getKey();
                 if (!(boneEntry.getValue() instanceof Config bbBone)) continue;
 
-                processTransformType(toml, "default", boneName, "position", bbBone.get("position"));
-                processTransformType(toml, "default", boneName, "rotation", bbBone.get("rotation"));
-                processTransformType(toml, "default", boneName, "offset", bbBone.get("offset"));
-                processTransformType(toml, "default", boneName, "grow", bbBone.get("scale"));
+                processTransformType(toml, "default", boneName, "position", bbBone.get("position"), boneSizes.get(boneName));
+                processTransformType(toml, "default", boneName, "rotation", bbBone.get("rotation"), boneSizes.get(boneName));
+                processTransformType(toml, "default", boneName, "offset", bbBone.get("offset"), boneSizes.get(boneName));
+                processTransformType(toml, "default", boneName, "grow", bbBone.get("scale"), boneSizes.get(boneName));
             }
         }
 
         return toml;
     }
 
-    private static void processTransformType(Config toml, String layer, String boneName, String type, Object transformData) {
+    private static void processTransformType(Config toml, String layer, String boneName, String type, Object transformData, List<Number> boneSize) {
         if (transformData == null) return;
 
         Config typeConfig = Config.inMemory();
@@ -121,7 +140,7 @@ public class BlockbenchAnimationConverter {
 
         if (transformData instanceof List) {
             // Static transform
-            addKeyframe(typeConfig, 0.0, (List<?>) transformData, "linear", type);
+            addKeyframe(typeConfig, 0.0, (List<?>) transformData, "linear", type, boneSize);
         } else if (transformData instanceof Config config) {
             // Animated transform
             TreeMap<Double, Object> sortedFrames = new TreeMap<>();
@@ -142,23 +161,23 @@ public class BlockbenchAnimationConverter {
                         List<Number> pre = valConfig.get("pre");
                         List<Number> post = valConfig.get("post");
                         if (pre != null && time > EPSILON) {
-                            addKeyframe(typeConfig, time - EPSILON, pre, lerpMode, type);
+                            addKeyframe(typeConfig, time - EPSILON, pre, lerpMode, type, boneSize);
                         }
                         if (post != null) {
-                            addKeyframe(typeConfig, time, post, lerpMode, type);
+                            addKeyframe(typeConfig, time, post, lerpMode, type, boneSize);
                         }
                     } else if (valConfig.contains("post")) {
                         List<Number> post = valConfig.get("post");
-                        addKeyframe(typeConfig, time, post, lerpMode, type);
+                        addKeyframe(typeConfig, time, post, lerpMode, type, boneSize);
                     } else {
                         // Check for direct vector in config
                         List<Number> vector = valConfig.get("vector");
                         if (vector != null) {
-                            addKeyframe(typeConfig, time, vector, lerpMode, type);
+                            addKeyframe(typeConfig, time, vector, lerpMode, type, boneSize);
                         }
                     }
                 } else if (value instanceof List list) {
-                    addKeyframe(typeConfig, time, list, lerpMode, type);
+                    addKeyframe(typeConfig, time, list, lerpMode, type, boneSize);
                 }
             }
         }
@@ -170,7 +189,7 @@ public class BlockbenchAnimationConverter {
         }
     }
 
-    private static void addKeyframe(Config typeConfig, double time, List<?> values, String bbLerpMode, String type) {
+    private static void addKeyframe(Config typeConfig, double time, List<?> values, String bbLerpMode, String type, List<Number> boneSize) {
         if (values.size() < 3) return;
 
         Config frame = Config.inMemory();
@@ -183,7 +202,9 @@ public class BlockbenchAnimationConverter {
                     // Match BlockbenchModelConverter rotation flipping
                     if (i == 0 || i == 2) d = -d;
                 } else if (type.equals("grow")) {
-                    d -= 1.0;
+                    // scale to pixels added to each side, as TVAnimationEvaluator reads it; a bone flat on this axis grows by its scale
+                    double size = boneSize == null ? 0 : boneSize.get(i).doubleValue();
+                    d = size == 0 ? d - 1 : (d - 1) * size / 2;
                 }
                 toValues.add(d);
             } else {

@@ -47,6 +47,17 @@ public class SpatialIndexTest {
     }
 
     @Test
+    void skipsEntitiesAnotherThreadIsStillBuilding() {
+        //what a rebuild sees halfway through addComponent: listed as having a position, which isn't attached yet
+        var building = manager.createEntity();
+        manager.obtainComponent(PositionComponent.class, building);
+        var built = at(0, 0, 0);
+        manager.updateSpatialIndex();
+
+        assertEquals(Set.of(built), within(0, 0, 0, 1));
+    }
+
+    @Test
     void usesCurrentPositionsAndSkipsFreedEntities() {
         var moved = at(0, 0, 0);
         var freed = at(1, 0, 0);
