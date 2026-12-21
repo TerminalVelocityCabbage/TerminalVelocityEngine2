@@ -1,6 +1,8 @@
 package com.terminalvelocitycabbage.templates.events;
 
 import com.terminalvelocitycabbage.engine.TerminalVelocityEngine;
+import com.terminalvelocitycabbage.engine.ecs.Component;
+import com.terminalvelocitycabbage.engine.ecs.EntityView;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
 import com.terminalvelocitycabbage.engine.ecs.System;
 import com.terminalvelocitycabbage.engine.event.Event;
@@ -26,5 +28,13 @@ public class EntitySystemRegistrationEvent extends Event {
      */
     public <T extends System> T createSystem(Class<T> systemClass) {
         return manager.createSystem(systemClass);
+    }
+
+    /**
+     * Creates a view for systems to be narrowed to, see {@link Manager#createView(Identifier, Class[])}
+     */
+    @SafeVarargs
+    public final EntityView createView(Identifier identifier, Class<? extends Component>... componentTypes) {
+        return manager.createView(identifier, componentTypes);
     }
 }

@@ -20,7 +20,7 @@ public class AnimationControllerComponent implements Component {
     private Model posedModel; // the model boneMatrices were last posed for, null when they must be posed again
     // frames between AnimationSystem updates, 0 to pause (e.g. while unseen); time passes on meanwhile and is applied at the next one
     private int updateInterval = 1;
-    private float pendingMillis; // frame time since the last update
+    private double lastUpdateMillis = Double.NaN; // AnimationSystem's clock at the last update, NaN before the first
 
     @Override
     public void parseComponentField(String field, String value) {
@@ -37,7 +37,7 @@ public class AnimationControllerComponent implements Component {
         this.boneMatrices = null;
         this.posedModel = null;
         this.updateInterval = 1;
-        this.pendingMillis = 0;
+        this.lastUpdateMillis = Double.NaN;
     }
 
     public Identifier getControllerIdentifier() {
@@ -83,15 +83,12 @@ public class AnimationControllerComponent implements Component {
         this.updateInterval = updateInterval;
     }
 
-    // AnimationSystem: adds a frame's time, to be applied at the next update
-    public void addPendingTime(float millis) {
-        pendingMillis += millis;
-    }
-
-    // AnimationSystem: the time since the last update, which this update applies. The pose is evaluated again at its next use
-    public float takePendingTime() {
-        float millis = pendingMillis;
-        pendingMillis = 0;
+    // AnimationSystem: the time since the last update, which this update applies, from the system's clock (its total frame time),
+    // so an entity the system skipped (paused, or outside its view) needs no visit per frame. The pose is evaluated again at its
+    // next use
+    public float takePendingTime(double clockMillis) {
+        float millis = Double.isNaN(lastUpdateMillis) ? 0 : (float) (clockMillis - lastUpdateMillis);
+        lastUpdateMillis = clockMillis;
         posedModel = null;
         return millis;
     }

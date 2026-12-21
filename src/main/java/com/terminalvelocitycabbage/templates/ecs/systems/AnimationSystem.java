@@ -15,19 +15,21 @@ public class AnimationSystem extends System {
     // each animation's base target influence, in the order of its controller's animations; reused so updates allocate nothing per entity
     private float[] baseTargets = new float[0];
     private int frame; // counts updates, to spread entities updated every few frames evenly over them
+    private double clock; // total frame time, in milliseconds, that each entity's update measures its time since the last from
 
+    // Narrowable (see System.narrowTo): an entity outside the view isn't visited, and its next update applies all the time since
     @Override
     public void update(Manager manager, float frameTime) {
         frame++;
-        manager.getEntitiesWith(AnimationControllerComponent.class).forEach(entity -> {
+        clock += frameTime;
+        forEachWith(manager, entity -> {
             AnimationControllerComponent component = entity.getComponent(AnimationControllerComponent.class);
             if (component.getControllerIdentifier() == null) return;
             // entities updated every few frames take turns by identity hash, so they don't all land on the same frame; each update
             // applies all the time since its last, so their animations keep pace
-            component.addPendingTime(frameTime);
             int interval = component.getUpdateInterval();
             if (interval <= 0 || Math.floorMod(frame + java.lang.System.identityHashCode(component), interval) != 0) return;
-            float deltaTime = component.takePendingTime();
+            float deltaTime = component.takePendingTime(clock);
 
             TVAnimationController controller = ClientBase.getInstance().getTvAnimationControllerRegistry().get(component.getControllerIdentifier());
             if (controller == null) return;
@@ -156,6 +158,6 @@ public class AnimationSystem extends System {
 
             // Clear triggers after processing
             component.getActiveTriggers().clear();
-        });
+        }, AnimationControllerComponent.class);
     }
 }

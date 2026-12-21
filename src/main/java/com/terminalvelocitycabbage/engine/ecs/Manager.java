@@ -51,6 +51,9 @@ public class Manager {
     //A cache of recent queries to the manager
     Map<List<Class<? extends Component>>, Set<Entity>> entityQueryCache;
 
+    //Narrowed queries by identifier, kept subsets of their queries alongside the cache (see EntityView)
+    final Map<Identifier, EntityView> views = new ConcurrentHashMap<>();
+
     //A list of components and their identifiers
     Map<String, Class<? extends Component>> componentNameToClassMap;
 
@@ -309,9 +312,33 @@ public class Manager {
                 else entities.remove(entity);
             });
         }
+        //views only lose entities this way; whoever fills one decides what joins it
+        for (var view : views.values()) {
+            if (view.query.contains(componentType) && !hasAll(entity, view.query)) view.entities.remove(entity);
+        }
     }
 
-    private static boolean hasAll(Entity entity, List<Class<? extends Component>> componentTypes) {
+    /**
+     * Creates a view: a narrowed form of the query for componentTypes, empty until filled, see {@link EntityView}
+     * @param identifier The identifier systems and mods find it by with {@link #getView(Identifier)}
+     * @param componentTypes The query it narrows; every entity it holds has all of these
+     * @return The new view
+     */
+    @SafeVarargs
+    public final EntityView createView(Identifier identifier, Class<? extends Component>... componentTypes) {
+        var view = new EntityView(this, componentTypes);
+        if (views.putIfAbsent(identifier, view) != null) Log.crash("Entity view already exists: " + identifier);
+        return view;
+    }
+
+    /**
+     * @return The view created under identifier, or null if there is none
+     */
+    public EntityView getView(Identifier identifier) {
+        return views.get(identifier);
+    }
+
+    static boolean hasAll(Entity entity, List<Class<? extends Component>> componentTypes) {
         for (Class<? extends Component> componentType : componentTypes) {
             if (!entity.hasComponent(componentType)) return false;
         }
