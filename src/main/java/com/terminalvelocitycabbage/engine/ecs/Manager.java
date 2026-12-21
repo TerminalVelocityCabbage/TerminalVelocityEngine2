@@ -49,7 +49,7 @@ public class Manager {
     Map<Class<? extends System>, System> systems;
 
     //A cache of recent queries to the manager
-    Map<String, Set<Entity>> entityQueryCache;
+    Map<List<Class<? extends Component>>, Set<Entity>> entityQueryCache;
 
     //A list of components and their identifiers
     Map<String, Class<? extends Component>> componentNameToClassMap;
@@ -292,25 +292,13 @@ public class Manager {
         return activeEntities.values();
     }
 
-    @SafeVarargs
-    private String generateKeyFromComponentQuery(Class<? extends Component>... componentTypes) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < componentTypes.length; i++) {
-            sb.append(componentTypes[i].getName());
-            if (i < componentTypes.length - 1) {
-                sb.append(",");
-            }
-        }
-        return sb.toString();
-    }
-
     /**
      * @param componentType The type of component that was modified on an entity and which will require a new cache generated
      */
     protected void invalidateQueryCacheForComponents(Class<? extends Component> componentType) {
         //Locked with getEntitiesWith's build, so a query can't cache a result this invalidation made stale
         synchronized (entityQueryCache) {
-            entityQueryCache.keySet().removeIf(key -> key.contains(componentType.getName()));
+            entityQueryCache.keySet().removeIf(key -> key.contains(componentType));
         }
     }
 
@@ -327,38 +315,32 @@ public class Manager {
         }
 
         //check the cache if this query has been made before and is the same as before. Cached sets are never changed once
-        //cached (invalidation drops them), so callers can iterate one while other threads change entities
-        var queryKey = generateKeyFromComponentQuery(componentTypes);
+        //cached (invalidation drops them), so callers can iterate one while other threads change entities. The varargs array
+        //is the key as it is: no string is built per query, and callers never change it
+        var queryKey = Arrays.asList(componentTypes);
         var cached = entityQueryCache.get(queryKey);
         if (cached != null) return cached;
 
         synchronized (entityQueryCache) {
-            //Collect all sets of entities based on the requested components
-            List<Set<Entity>> entitySets = new ArrayList<>();
-
+            //Walks only the smallest component's entities, checking the others' sets for each, instead of copying every set:
+            //spawning or freeing any entity invalidates its components' queries, so this runs often while entities stream in
+            Set<Entity> smallest = null;
             for (Class<? extends Component> componentType : componentTypes) {
                 Set<Entity> entities = activeComponents.get(componentType);
-                if (entities == null) {
-                    return Collections.emptySet();
-                }
-                entitySets.add(new HashSet<>(entities));
+                if (smallest == null || entities.size() < smallest.size()) smallest = entities;
             }
-
-            // Sort the sets by their size (smallest first for faster intersection)
-            entitySets.sort(Comparator.comparingInt(Set::size));
-
-            Iterator<Set<Entity>> iterator = entitySets.iterator();
-            if (!iterator.hasNext()) return Collections.emptySet();
-
-            Set<Entity> common = new HashSet<>(iterator.next());
-            while (iterator.hasNext()) {
-                common.retainAll(iterator.next());
-                if (common.isEmpty()) {
-                    return Collections.emptySet();
+            Set<Entity> common = new HashSet<>();
+            if (smallest != null) {
+                candidates:
+                for (Entity entity : smallest) {
+                    for (Class<? extends Component> componentType : componentTypes) {
+                        if (!activeComponents.get(componentType).contains(entity)) continue candidates;
+                    }
+                    common.add(entity);
                 }
             }
 
-            //Cache this query until it is invalidated
+            //Cache this query until it is invalidated, empty results included so they aren't rebuilt on every call
             entityQueryCache.put(queryKey, common);
 
             return common;
@@ -378,7 +360,7 @@ public class Manager {
      * Runs action for each entity with a {@link PositionComponent} within radius of center, one at center included. Once
      * {@link #updateSpatialIndex} has run, only the grid cells around center are checked: entities are found in the cell they
      * were in at the last update, measured at their current position, and freed ones are skipped. Before that, every positioned
-     * entity is checked. Call it from the thread that updates the index
+     * entity is checked. Any thread may call it: each update publishes a new grid, so a search sees one whole grid
      *
      * @param center The point to search around
      * @param radius The distance to search within

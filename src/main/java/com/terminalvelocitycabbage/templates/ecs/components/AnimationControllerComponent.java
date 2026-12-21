@@ -17,6 +17,10 @@ public class AnimationControllerComponent implements Component {
     private final Map<String, AnimationState> animationStates = new HashMap<>();
     private final Set<String> activeTriggers = new HashSet<>();
     private Matrix4f[] boneMatrices; // reused by getBoneMatrices, so posing allocates nothing per frame
+    private Model posedModel; // the model boneMatrices were last posed for, null when they must be posed again
+    // frames between AnimationSystem updates, 0 to pause (e.g. while unseen); time passes on meanwhile and is applied at the next one
+    private int updateInterval = 1;
+    private float pendingMillis; // frame time since the last update
 
     @Override
     public void parseComponentField(String field, String value) {
@@ -31,6 +35,9 @@ public class AnimationControllerComponent implements Component {
         this.animationStates.clear();
         this.activeTriggers.clear();
         this.boneMatrices = null;
+        this.posedModel = null;
+        this.updateInterval = 1;
+        this.pendingMillis = 0;
     }
 
     public Identifier getControllerIdentifier() {
@@ -53,14 +60,40 @@ public class AnimationControllerComponent implements Component {
         return activeTriggers;
     }
 
-    // This entity's pose for model now. The array and its matrices are reused by the next call, so upload or copy them first
+    // This entity's pose for model as of its last AnimationSystem update, posed again only after an update or for another model.
+    // The array and its matrices are reused by the next call that poses, so upload or copy them first
     public Matrix4f[] getBoneMatrices(Model model) {
+        if (posedModel == model) return boneMatrices;
         int bones = model.skeleton().bones().size();
         if (boneMatrices == null || boneMatrices.length != bones) {
             boneMatrices = new Matrix4f[bones];
             for (int i = 0; i < bones; i++) boneMatrices[i] = new Matrix4f();
         }
+        posedModel = model;
         return TVAnimationEvaluator.evaluate(this, model.skeleton(), boneMatrices);
+    }
+
+    public int getUpdateInterval() {
+        return updateInterval;
+    }
+
+    // Frames between AnimationSystem updates of this entity, 0 to pause it. Its animations keep their pace: each update advances
+    // them by all the time since the last, so a game can update distant or unseen entities less often without slowing them
+    public void setUpdateInterval(int updateInterval) {
+        this.updateInterval = updateInterval;
+    }
+
+    // AnimationSystem: adds a frame's time, to be applied at the next update
+    public void addPendingTime(float millis) {
+        pendingMillis += millis;
+    }
+
+    // AnimationSystem: the time since the last update, which this update applies. The pose is evaluated again at its next use
+    public float takePendingTime() {
+        float millis = pendingMillis;
+        pendingMillis = 0;
+        posedModel = null;
+        return millis;
     }
 
     public static class AnimationState {

@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL31.glDrawElementsInstanced;
 
 public class Mesh {
 
@@ -202,6 +203,16 @@ public class Mesh {
         if (numVertices == 0) return;
         if (!isInitialized()) init();
         glDrawElements(GL_TRIANGLES, getNumIndices(), GL_UNSIGNED_INT, 0);
+    }
+
+    /**
+     * Draws this mesh count times in one call, without binding the VAO. Shaders tell the copies apart by gl_InstanceID
+     * @param count How many copies to draw
+     */
+    public void drawInstanced(int count) {
+        if (numVertices == 0 || count <= 0) return;
+        if (!isInitialized()) init();
+        glDrawElementsInstanced(GL_TRIANGLES, getNumIndices(), GL_UNSIGNED_INT, 0, count);
     }
 
     //The vertex data, or a crash if it was released after upload

@@ -32,4 +32,13 @@ public record Model(Mesh compiledMesh, Identifier textureIdentifier, Skeleton sk
             compiledMesh().draw();
         }
     }
+
+    /**
+     * Binds this model's texture and mesh and draws it count times in one call, for shaders that place each copy by gl_InstanceID
+     */
+    public void renderInstanced(TextureCache textureCache, int count) {
+        bindTexture(textureCache);
+        bind();
+        if (compiledMesh() != null) compiledMesh().drawInstanced(count);
+    }
 }

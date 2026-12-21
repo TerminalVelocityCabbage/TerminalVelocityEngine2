@@ -29,7 +29,23 @@ public class Scheduler {
     }
 
     public Identifier registerPool(Identifier identifier, int threads) {
-        executor.put(identifier, new Pool(new Semaphore(threads), Executors.newFixedThreadPool(threads)));
+        return registerPool(identifier, threads, Thread.NORM_PRIORITY);
+    }
+
+    /**
+     * @param identifier The pool's identifier, to schedule tasks on it
+     * @param threads How many tasks it runs at once
+     * @param priority Its threads' {@link Thread#setPriority priority}: below normal lets the OS run render and tick threads first
+     *                 when background work (e.g. world generation) wants every core
+     * @return identifier
+     */
+    public Identifier registerPool(Identifier identifier, int threads, int priority) {
+        var defaults = Executors.defaultThreadFactory();
+        executor.put(identifier, new Pool(new Semaphore(threads), Executors.newFixedThreadPool(threads, work -> {
+            var thread = defaults.newThread(work);
+            thread.setPriority(priority);
+            return thread;
+        })));
         return identifier;
     }
 

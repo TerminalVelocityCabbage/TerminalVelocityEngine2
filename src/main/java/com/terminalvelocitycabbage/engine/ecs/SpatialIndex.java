@@ -16,23 +16,24 @@ import java.util.function.Consumer;
 final class SpatialIndex {
 
     float cellSize = 16; //Close to the usual query radius: larger checks more entities, smaller more cells
-    private final Map<Long, List<Entity>> cells = new HashMap<>();
-    private boolean built;
+    //Replaced whole by each rebuild, never changed after, so searches on other threads see one complete grid; null until built
+    private volatile Map<Long, List<Entity>> cells;
 
     void rebuild(Manager manager) {
-        cells.clear();
+        Map<Long, List<Entity>> cells = new HashMap<>();
         for (var entity : manager.getEntitiesWith(PositionComponent.class)) {
             var component = entity.getComponentUnsafe(PositionComponent.class);
             if (component == null) continue; //Another thread is still adding it: indexed at the next rebuild
             var position = component.getPosition();
             cells.computeIfAbsent(key(cell(position.x), cell(position.y), cell(position.z)), _ -> new ArrayList<>()).add(entity);
         }
-        built = true;
+        this.cells = cells;
     }
 
     void forEachWithin(Manager manager, Vector3fc center, float radius, Consumer<Entity> action) {
         //Never built: every positioned entity is a candidate
-        if (!built) {
+        var cells = this.cells;
+        if (cells == null) {
             for (var entity : manager.getEntitiesWith(PositionComponent.class)) test(manager, entity, center, radius, action);
             return;
         }

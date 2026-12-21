@@ -4,9 +4,9 @@ import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.AnimationControllerManager;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimation;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationController;
+import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationEvaluator;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
 import com.terminalvelocitycabbage.engine.ecs.System;
-import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Easing;
 import com.terminalvelocitycabbage.templates.ecs.components.AnimationControllerComponent;
 
@@ -14,12 +14,20 @@ public class AnimationSystem extends System {
 
     // each animation's base target influence, in the order of its controller's animations; reused so updates allocate nothing per entity
     private float[] baseTargets = new float[0];
+    private int frame; // counts updates, to spread entities updated every few frames evenly over them
 
     @Override
-    public void update(Manager manager, float deltaTime) {
+    public void update(Manager manager, float frameTime) {
+        frame++;
         manager.getEntitiesWith(AnimationControllerComponent.class).forEach(entity -> {
             AnimationControllerComponent component = entity.getComponent(AnimationControllerComponent.class);
             if (component.getControllerIdentifier() == null) return;
+            // entities updated every few frames take turns by identity hash, so they don't all land on the same frame; each update
+            // applies all the time since its last, so their animations keep pace
+            component.addPendingTime(frameTime);
+            int interval = component.getUpdateInterval();
+            if (interval <= 0 || Math.floorMod(frame + java.lang.System.identityHashCode(component), interval) != 0) return;
+            float deltaTime = component.takePendingTime();
 
             TVAnimationController controller = ClientBase.getInstance().getTvAnimationControllerRegistry().get(component.getControllerIdentifier());
             if (controller == null) return;
@@ -45,7 +53,7 @@ public class AnimationSystem extends System {
                     } else if (state != null) {
                         baseTarget = state.getTargetInfluence();
                         if (anim.postAction().isPresent() && anim.postAction().get().equals("reset")) {
-                            TVAnimation tvAnim = ClientBase.getInstance().getTvAnimationRegistry().get(Identifier.fromString(anim.animation(), "animation"));
+                            TVAnimation tvAnim = TVAnimationEvaluator.animation(anim.animation());
                             if (tvAnim != null && !tvAnim.metadata().looping() && state.getCurrentTime() >= tvAnim.metadata().duration()) {
                                 baseTarget = 0.0f;
                             }
@@ -80,7 +88,7 @@ public class AnimationSystem extends System {
                 boolean isProgressControlled = anim.progress().isPresent();
                 if (isProgressControlled) {
                     float progress = (float) anim.progress().get().evaluate();
-                    TVAnimation tvAnim = ClientBase.getInstance().getTvAnimationRegistry().get(Identifier.fromString(anim.animation(), "animation"));
+                    TVAnimation tvAnim = TVAnimationEvaluator.animation(anim.animation());
                     if (tvAnim != null) {
                         float duration = tvAnim.metadata().duration();
                         state.setCurrentTime(progress * duration);

@@ -5,9 +5,9 @@ import com.terminalvelocitycabbage.engine.pools.Poolable;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.FieldMapper;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * An entity is meant to be a container for components, provided is a Collection for your components
@@ -20,8 +20,18 @@ public class Entity implements Poolable {
     private Manager manager;
     //The unique identifier of this entity
     private UUID uniqueID;
-    //The container of components that defined this entity
-    private Map<Class<? extends Component>, Component> components;
+    //A dense index per component class, so each entity keeps its components in an array slot rather than a hash map: systems
+    //read several components per entity per frame, and the per-entity maps' scattered nodes dominated a profile of those reads
+    private static final AtomicInteger NEXT_INDEX = new AtomicInteger();
+    private static final ClassValue<Integer> INDEX = new ClassValue<>() {
+        @Override
+        protected Integer computeValue(Class<?> type) {
+            return NEXT_INDEX.getAndIncrement();
+        }
+    };
+    //The components that define this entity, at their class's index; null where it has none
+    private Component[] components = new Component[0];
+    private int componentCount;
     //Whether this entity is persistent or not
     boolean persistent;
     //The template this entity was created from, or null, written with it so a reader rebuilds it from the same one
@@ -32,7 +42,6 @@ public class Entity implements Poolable {
      * the {@link Manager#createEntity()} method so that the entity can interact with the manager's pools.
      */
     protected Entity() {
-        components = new HashMap<>();
     }
 
     protected Entity(Manager manager) {
@@ -58,14 +67,17 @@ public class Entity implements Poolable {
         if (hasComponent(componentClass)) {
             Log.warn("Tried to add component " + componentClass.getName() + " to entity with id " + getID() + " which already contains it");
         }
-        components.put(componentClass, manager.obtainComponent(componentClass, this));
+        int index = INDEX.get(componentClass);
+        if (index >= components.length) components = Arrays.copyOf(components, index + 1);
+        if (components[index] == null) componentCount++;
+        components[index] = manager.obtainComponent(componentClass, this);
         manager.invalidateQueryCacheForComponents(componentClass);
         return getComponent(componentClass);
     }
 
     protected void copyFrom(Entity entity) {
-        for (Component component : entity.components.values()) {
-            this.addConfiguredComponent(component);
+        for (Component component : entity.components) {
+            if (component != null) this.addConfiguredComponent(component);
         }
     }
 
@@ -86,11 +98,10 @@ public class Entity implements Poolable {
      */
     @SuppressWarnings("unchecked")
     public <T extends Component> T getComponent(Class<T> componentClass) {
-        if (!hasComponent(componentClass)) {
-            Log.warn("Entity does not contain component " + componentClass.getName() + " but it was attempted to be retrieved.");
-            return null;
-        }
-        return getComponentUnsafe(componentClass);
+        //One lookup: components are never stored as null, so a miss means the entity lacks it. Systems call this per entity per frame
+        T component = getComponentUnsafe(componentClass);
+        if (component == null) Log.warn("Entity does not contain component " + componentClass.getName() + " but it was attempted to be retrieved.");
+        return component;
     }
 
     /**
@@ -101,7 +112,8 @@ public class Entity implements Poolable {
      * @return The component requested or null
      */
     public <T extends Component> T getComponentUnsafe(Class<T> componentClass) {
-        return (T) components.get(componentClass);
+        int index = INDEX.get(componentClass);
+        return index < components.length ? (T) components[index] : null;
     }
 
     /**
@@ -112,7 +124,7 @@ public class Entity implements Poolable {
      * @return A boolean representing whether this entity contains the specified component
      */
     public <T extends Component> boolean hasComponent(Class<T> componentClass) {
-        return components.containsKey(componentClass);
+        return getComponentUnsafe(componentClass) != null;
     }
 
     /**
@@ -125,7 +137,8 @@ public class Entity implements Poolable {
         getComponent(componentClass).setDefaults();
         manager.componentPool.free(getComponent(componentClass));
         manager.activeComponents.get(componentClass).remove(this);
-        components.remove(componentClass);
+        components[INDEX.get(componentClass)] = null;
+        componentCount--;
         manager.invalidateQueryCacheForComponents(componentClass);
     }
 
@@ -134,12 +147,16 @@ public class Entity implements Poolable {
      */
     public void removeAllComponents() {
         //if (manager != null)
-        components.forEach((aClass, component) -> manager.componentPool.free(component));
-        components.forEach((aClass, component) -> {
-            manager.activeComponents.get(aClass).remove(this);
-            manager.invalidateQueryCacheForComponents(aClass);
-        });
-        components.clear();
+        for (int i = 0; i < components.length; i++) {
+            var component = components[i];
+            if (component == null) continue;
+            //components are obtained from the pool by their exact class, so it is the class they were added under
+            manager.componentPool.free(component);
+            manager.activeComponents.get(component.getClass()).remove(this);
+            manager.invalidateQueryCacheForComponents(component.getClass());
+            components[i] = null;
+        }
+        componentCount = 0;
     }
 
     public void setID(UUID uniqueID) {
@@ -164,7 +181,7 @@ public class Entity implements Poolable {
      * @return a boolean to represent whether this entity has any components
      */
     public boolean isEmpty() {
-        return components.size() == 0;
+        return componentCount == 0;
     }
 
     /**
@@ -202,7 +219,7 @@ public class Entity implements Poolable {
         return "Entity{" +
                 "manager=" + manager +
                 ", uniqueID=" + uniqueID +
-                ", components=" + components +
+                ", components=" + Arrays.toString(components) +
                 ", persistent=" + persistent +
                 '}';
     }

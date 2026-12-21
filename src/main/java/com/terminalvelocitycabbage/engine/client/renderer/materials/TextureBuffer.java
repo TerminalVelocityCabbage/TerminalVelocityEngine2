@@ -1,5 +1,7 @@
 package com.terminalvelocitycabbage.engine.client.renderer.materials;
 
+import java.nio.FloatBuffer;
+
 import static org.lwjgl.opengl.GL31.*;
 
 /**
@@ -35,6 +37,17 @@ public class TextureBuffer {
     public void update(long offsetBytes, float[] data) {
         glBindBuffer(GL_TEXTURE_BUFFER, bufferId);
         glBufferSubData(GL_TEXTURE_BUFFER, offsetBytes, data);
+        glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    }
+
+    /**
+     * Replaces this buffer's contents and size, e.g. per-instance data rewritten every frame. The old storage is orphaned, so the
+     * GPU can keep reading it for draws still in flight while the new data uploads
+     * @param data The floats from its position to its limit, 4 per entry
+     */
+    public void upload(FloatBuffer data) {
+        glBindBuffer(GL_TEXTURE_BUFFER, bufferId);
+        glBufferData(GL_TEXTURE_BUFFER, data, GL_STREAM_DRAW);
         glBindBuffer(GL_TEXTURE_BUFFER, 0);
     }
 
