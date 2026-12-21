@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -143,6 +144,28 @@ public class ECSTests {
         entity2.addComponent(PositionComponent.class);
         var entities = manager.getEntitiesWith(PositionComponent.class, VelocityComponent.class);
         assertEquals(1, entities.size());
+    }
+
+    //A cached query follows entities gaining and losing components, and being freed, without being rebuilt
+    @Test
+    void getEntitiesStaysCurrent() {
+        manager.registerComponent(PositionComponent.class);
+        manager.registerComponent(VelocityComponent.class);
+        var entities = manager.getEntitiesWith(PositionComponent.class, VelocityComponent.class);
+        assertEquals(0, entities.size());
+        var entity1 = manager.createEntity();
+        entity1.addComponent(PositionComponent.class);
+        assertEquals(0, entities.size());
+        entity1.addComponent(VelocityComponent.class);
+        var entity2 = manager.createEntity();
+        entity2.addComponent(VelocityComponent.class);
+        entity2.addComponent(PositionComponent.class);
+        assertEquals(Set.of(entity1, entity2), manager.getEntitiesWith(PositionComponent.class, VelocityComponent.class));
+        entity1.removeComponent(VelocityComponent.class);
+        assertEquals(Set.of(entity2), entities);
+        // freeing an entity while iterating the query it is in
+        entities.forEach(Entity::free);
+        assertEquals(0, entities.size());
     }
 
     @Test

@@ -4,6 +4,8 @@ import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexAttribu
 import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexFormat;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,6 +40,16 @@ public class MeshTest {
         assertEquals(6, merged.getNumVertices());
         assertEquals(6, merged.getNumIndices());
         assertEquals(5, merged.getVertexData()[3 * 5]); // x of the first vertex of the second mesh
+    }
+
+    @Test
+    void packedDataCountsVerticesByStride() {
+        var packedNormal = new VertexAttribute("packed_normal", "normal", "vec4", 4, VertexAttribute.Type.INT_2_10_10_10, true, false);
+        var format = VertexFormat.builder().addElement(VertexAttribute.XYZ_POSITION).addElement(packedNormal).build();
+        var data = ByteBuffer.allocateDirect(3 * format.getStride()).order(ByteOrder.nativeOrder());
+        var mesh = new Mesh(format, data, new int[] {0, 1, 2});
+        assertEquals(3, mesh.getNumVertices());
+        assertEquals(3, mesh.getNumIndices());
     }
 
     @Test

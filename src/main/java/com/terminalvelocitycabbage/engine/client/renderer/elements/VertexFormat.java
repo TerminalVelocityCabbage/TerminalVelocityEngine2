@@ -8,22 +8,29 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Represents and ordered list of vertex attributes as used by a shader program.
+ * Represents and ordered list of vertex attributes as used by a shader program. Each vertex's attributes lie back to back in
+ * this order, each taking {@link VertexAttribute#getByteSize()} bytes.
  */
 public class VertexFormat {
 
     private int stride; //The total number of bytes that this format needs
     private int numComponents; //The number of attributes this format contains added up
-    Map<VertexAttribute, Integer> vertexAttributeOffsetMap; //A map for easy retrieval of the offset for each attribute
+    private boolean floats = true; //Whether every attribute is stored as floats, so vertex data can be a float array
+    Map<VertexAttribute, Integer> vertexAttributeOffsetMap; //A map for easy retrieval of the offset for each attribute, in components
+    private final Map<VertexAttribute, Integer> byteOffsets = new HashMap<>(); //The same offsets in bytes
     List<VertexAttribute> attributes; //The list of actual attributes
 
     public VertexFormat(List<VertexAttribute> attributes, Map<VertexAttribute, Integer> vertexElementOffsetMap) {
         this.vertexAttributeOffsetMap = vertexElementOffsetMap;
-        vertexElementOffsetMap.forEach((element, offset) -> {
-            stride += element.getNumComponents() * element.getComponentByteSize();
-            numComponents += element.getNumComponents();
-        });
         this.attributes = attributes;
+        for (VertexAttribute attribute : attributes) {
+            byteOffsets.put(attribute, stride);
+            stride += attribute.getByteSize();
+            numComponents += attribute.getNumComponents();
+            floats &= attribute.getType() == VertexAttribute.Type.FLOAT;
+        }
+        //GPUs read attributes at 4-byte boundaries fastest, and some drivers fall back to a slow path otherwise
+        if (stride % 4 != 0) Log.warn("Vertex format " + this + " is " + stride + " bytes a vertex, which isn't a multiple of 4: pad it for speed");
     }
 
     /**
@@ -48,8 +55,17 @@ public class VertexFormat {
     }
 
     /**
+     * @return Whether every attribute is stored as floats, so vertex data can be given as a float array, each vertex's
+     * {@link #getNumComponents()} floats back to back
+     */
+    public boolean isFloats() {
+        return floats;
+    }
+
+    /**
      * @param attribute The {@link VertexAttribute} which you need the offset for
-     * @return an int representing the offset of this attribute's data
+     * @return the offset of this attribute's data in components from the start of a vertex: in float formats, its index in
+     * the vertex's floats
      */
     public int getOffset(VertexAttribute attribute) {
         if (!hasComponent(attribute)) {
@@ -57,6 +73,18 @@ public class VertexFormat {
             return -1;
         }
         return vertexAttributeOffsetMap.get(attribute);
+    }
+
+    /**
+     * @param attribute The {@link VertexAttribute} which you need the offset for
+     * @return the offset of this attribute's data in bytes from the start of a vertex
+     */
+    public int getByteOffset(VertexAttribute attribute) {
+        if (!hasComponent(attribute)) {
+            Log.warn("The vertex format of this vertex does not include " + attribute.getName());
+            return -1;
+        }
+        return byteOffsets.get(attribute);
     }
 
     /**

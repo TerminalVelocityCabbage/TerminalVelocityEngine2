@@ -71,7 +71,7 @@ public class Entity implements Poolable {
         if (index >= components.length) components = Arrays.copyOf(components, index + 1);
         if (components[index] == null) componentCount++;
         components[index] = manager.obtainComponent(componentClass, this);
-        manager.invalidateQueryCacheForComponents(componentClass);
+        manager.updateQueryCache(this, componentClass);
         return getComponent(componentClass);
     }
 
@@ -139,7 +139,7 @@ public class Entity implements Poolable {
         manager.activeComponents.get(componentClass).remove(this);
         components[INDEX.get(componentClass)] = null;
         componentCount--;
-        manager.invalidateQueryCacheForComponents(componentClass);
+        manager.updateQueryCache(this, componentClass);
     }
 
     /**
@@ -153,8 +153,8 @@ public class Entity implements Poolable {
             //components are obtained from the pool by their exact class, so it is the class they were added under
             manager.componentPool.free(component);
             manager.activeComponents.get(component.getClass()).remove(this);
-            manager.invalidateQueryCacheForComponents(component.getClass());
-            components[i] = null;
+            components[i] = null; //before the update, so the entity no longer matches queries over it
+            manager.updateQueryCache(this, component.getClass());
         }
         componentCount = 0;
     }

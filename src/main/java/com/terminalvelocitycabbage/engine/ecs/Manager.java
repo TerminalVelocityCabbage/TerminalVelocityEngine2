@@ -293,13 +293,29 @@ public class Manager {
     }
 
     /**
-     * @param componentType The type of component that was modified on an entity and which will require a new cache generated
+     * Keeps every cached query over componentType in step with entity, after it gained or lost a component of that type
+     *
+     * @param entity The entity whose components changed
+     * @param componentType The type of component it gained or lost
      */
-    protected void invalidateQueryCacheForComponents(Class<? extends Component> componentType) {
-        //Locked with getEntitiesWith's build, so a query can't cache a result this invalidation made stale
+    protected void updateQueryCache(Entity entity, Class<? extends Component> componentType) {
+        //Updated in place rather than dropped: entities spawn and despawn every frame while a world streams in, and rebuilding
+        //each query over them on its next call cost more than the queries saved. Locked with getEntitiesWith's build, so a
+        //query can't cache a result this change made stale
         synchronized (entityQueryCache) {
-            entityQueryCache.keySet().removeIf(key -> key.contains(componentType));
+            entityQueryCache.forEach((key, entities) -> {
+                if (!key.contains(componentType)) return;
+                if (hasAll(entity, key)) entities.add(entity);
+                else entities.remove(entity);
+            });
         }
+    }
+
+    private static boolean hasAll(Entity entity, List<Class<? extends Component>> componentTypes) {
+        for (Class<? extends Component> componentType : componentTypes) {
+            if (!entity.hasComponent(componentType)) return false;
+        }
+        return true;
     }
 
     /**
@@ -314,22 +330,22 @@ public class Manager {
             if (!componentPool.hasType(componentType)) Log.crash("No component of type found: " + componentType);
         }
 
-        //check the cache if this query has been made before and is the same as before. Cached sets are never changed once
-        //cached (invalidation drops them), so callers can iterate one while other threads change entities. The varargs array
-        //is the key as it is: no string is built per query, and callers never change it
+        //check the cache if this query has been made before. A cached set stays live, kept in step as entities change (see
+        //updateQueryCache); it is concurrent, so callers can iterate one while entities are spawned, changed or freed, on this
+        //thread or others, and see each change or not. The varargs array is the key as it is: no string is built per query, and
+        //callers never change it
         var queryKey = Arrays.asList(componentTypes);
         var cached = entityQueryCache.get(queryKey);
         if (cached != null) return cached;
 
         synchronized (entityQueryCache) {
-            //Walks only the smallest component's entities, checking the others' sets for each, instead of copying every set:
-            //spawning or freeing any entity invalidates its components' queries, so this runs often while entities stream in
+            //Walks only the smallest component's entities, checking the others' sets for each, instead of copying every set
             Set<Entity> smallest = null;
             for (Class<? extends Component> componentType : componentTypes) {
                 Set<Entity> entities = activeComponents.get(componentType);
                 if (smallest == null || entities.size() < smallest.size()) smallest = entities;
             }
-            Set<Entity> common = new HashSet<>();
+            Set<Entity> common = ConcurrentHashMap.newKeySet();
             if (smallest != null) {
                 candidates:
                 for (Entity entity : smallest) {
@@ -340,7 +356,7 @@ public class Manager {
                 }
             }
 
-            //Cache this query until it is invalidated, empty results included so they aren't rebuilt on every call
+            //Cache this query, empty results included so they aren't rebuilt on every call
             entityQueryCache.put(queryKey, common);
 
             return common;

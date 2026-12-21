@@ -2,6 +2,7 @@ package com.terminalvelocitycabbage.engine.client.renderer.model;
 
 import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexAttribute;
 import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexFormat;
+import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexPacking;
 import com.terminalvelocitycabbage.engine.client.renderer.materials.Atlas;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
@@ -11,6 +12,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
@@ -23,6 +25,8 @@ public class Mesh {
 
     //Interleaved vertex data, format.getNumComponents() floats per vertex in the format's attribute order
     private float[] data;
+    //Or, for formats that store other types, the vertices' bytes as uploaded; only one of the two is set
+    private ByteBuffer packedData;
     private int[] indices;
     //Kept apart from the arrays so rendering still works once they are released
     private final int numVertices;
@@ -44,11 +48,32 @@ public class Mesh {
      * @param indices Triangle indices into the vertices
      */
     public Mesh(VertexFormat format, float[] data, int[] indices) {
+        if (!format.isFloats()) Log.crash("Vertex data given as floats for a format that stores other types, give it as bytes instead: " + format);
         if (data.length % format.getNumComponents() != 0) Log.crash("Vertex data does not match specified mesh format");
         this.format = format;
         this.data = data;
         this.indices = indices;
         this.numVertices = data.length / format.getNumComponents();
+        this.numIndices = indices.length;
+    }
+
+    /**
+     * A mesh of vertex data in any format, packed types included (see {@link VertexPacking}). It is uploaded as it is, so it can
+     * be written straight into a buffer on another thread with no further copy here. Such a mesh can't be copied, merged or
+     * have its data read or transformed, which need float data.
+     *
+     * @param format The format of the vertex data
+     * @param data Each vertex's {@link VertexFormat#getStride()} bytes back to back in the format's attribute order, from the
+     *             buffer's position to its limit: a direct buffer in native byte order. The mesh owns it from here
+     * @param indices Triangle indices into the vertices
+     */
+    public Mesh(VertexFormat format, ByteBuffer data, int[] indices) {
+        if (!data.isDirect()) Log.crash("Vertex data must be in a direct buffer, to upload without a copy");
+        if (data.remaining() % format.getStride() != 0) Log.crash("Vertex data does not match specified mesh format: " + data.remaining() + " bytes isn't a whole number of " + format.getStride() + " byte vertices");
+        this.format = format;
+        this.packedData = data;
+        this.indices = indices;
+        this.numVertices = data.remaining() / format.getStride();
         this.numIndices = indices.length;
     }
 
@@ -134,21 +159,28 @@ public class Mesh {
 
         //Upload the interleaved vertex data as one buffer
         vboId = glGenBuffers();
-        FloatBuffer dataBuffer = MemoryUtil.memAllocFloat(data.length);
-        try {
-            dataBuffer.put(0, data);
-            glBindBuffer(GL_ARRAY_BUFFER, vboId);
-            glBufferData(GL_ARRAY_BUFFER, dataBuffer, GL_STATIC_DRAW);
-        } finally {
-            MemoryUtil.memFree(dataBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, vboId);
+        if (packedData != null) {
+            glBufferData(GL_ARRAY_BUFFER, packedData, GL_STATIC_DRAW);
+            packedData = null; //nothing reads packed data on the CPU, so the GPU's copy is the only one kept
+        } else {
+            FloatBuffer dataBuffer = MemoryUtil.memAllocFloat(data.length);
+            try {
+                dataBuffer.put(0, data);
+                glBufferData(GL_ARRAY_BUFFER, dataBuffer, GL_STATIC_DRAW);
+            } finally {
+                MemoryUtil.memFree(dataBuffer);
+            }
         }
 
-        //Point each attribute at its slice of every vertex; all attribute data is stored as floats
-        int strideBytes = format.getNumComponents() * Float.BYTES;
+        //Point each attribute at its slice of every vertex, read as the type it is stored as
         int attributeIndex = 0;
         for (VertexAttribute attribute : format.getAttributes()) {
             glEnableVertexAttribArray(attributeIndex);
-            glVertexAttribPointer(attributeIndex, attribute.getNumComponents(), GL_FLOAT, attribute.isNormalized(), strideBytes, (long) format.getOffset(attribute) * Float.BYTES);
+            int glType = attribute.getType().getGlType();
+            long offset = format.getByteOffset(attribute);
+            if (attribute.isInteger()) glVertexAttribIPointer(attributeIndex, attribute.getNumComponents(), glType, format.getStride(), offset);
+            else glVertexAttribPointer(attributeIndex, attribute.getNumComponents(), glType, attribute.isNormalized(), format.getStride(), offset);
             attributeIndex++;
         }
 
@@ -217,6 +249,7 @@ public class Mesh {
 
     //The vertex data, or a crash if it was released after upload
     private float[] requireData() {
+        if (data == null && !format.isFloats()) Log.crash("Tried to use the float data of a mesh whose format stores other types");
         if (data == null) Log.crash("Tried to use the data of a mesh that released it after init");
         return data;
     }
