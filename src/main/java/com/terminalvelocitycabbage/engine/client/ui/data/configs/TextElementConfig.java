@@ -1,7 +1,7 @@
 package com.terminalvelocitycabbage.engine.client.ui.data.configs;
 
-import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.ui.UI;
+import com.terminalvelocitycabbage.engine.client.ui.UIContext;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Color;
@@ -13,7 +13,7 @@ public record TextElementConfig(Color textColor, Identifier fontIdentifier, int 
             return builder().build();
         }
 
-        var uiContext = ClientBase.getInstance().getUIContext();
+        var uiContext = UIContext.current();
         if (uiContext.getCachedTextConfig(declaration).isPresent()) {
             return uiContext.getCachedTextConfig(declaration).get();
         }

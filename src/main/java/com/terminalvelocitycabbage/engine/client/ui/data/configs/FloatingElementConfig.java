@@ -1,7 +1,7 @@
 package com.terminalvelocitycabbage.engine.client.ui.data.configs;
 
-import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.ui.UI;
+import com.terminalvelocitycabbage.engine.client.ui.UIContext;
 import com.terminalvelocitycabbage.engine.client.ui.data.FloatingAttachPoints;
 import org.joml.Vector2f;
 
@@ -94,12 +94,12 @@ public record FloatingElementConfig(
             return switch (attachTo) {
                 case PARENT -> {
                     this.attachTo = attachTo;
-                    this.parentId = ClientBase.getInstance().getUIContext().getCurrentElement().parent().id();
+                    this.parentId = UIContext.current().getCurrentElement().parent().id();
                     yield this;
                 }
                 case ROOT -> {
                     this.attachTo = attachTo;
-                    this.parentId = ClientBase.getInstance().getUIContext().getRootElement().id();
+                    this.parentId = UIContext.current().getRootElement().id();
                     yield this;
                 }
                 case ELEMENT_WITH_ID -> throw new IllegalArgumentException("attachTo cannot be ELEMENT_WITH_ID when no element id set");
@@ -131,7 +131,7 @@ public record FloatingElementConfig(
 
         public FloatingElementConfig build() {
             if (parentId == -1) {
-                this.parentId = ClientBase.getInstance().getUIContext().getCurrentElement().parent().id();
+                this.parentId = UIContext.current().getCurrentElement().parent().id();
             }
             return new FloatingElementConfig(offset, expand, zIndex, parentId, attachPoints, pointerCaptureMode, attachTo, clipTo);
         }

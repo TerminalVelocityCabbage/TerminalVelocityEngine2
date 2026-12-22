@@ -150,6 +150,7 @@ public class WindowManager {
         });
 
         glfwSetKeyCallback(windowID, (long window, int key, int scancode, int action, int mods) -> {
+            if (action == GLFW_RELEASE) return; // a press and each repeat while held, so a held backspace keeps deleting
             ClientBase.getInstance().getEventBus().publish(new UICharInputEvent(-1,
                     new UICharInputEvent.SpecialInputKey(
                     key == GLFW_KEY_BACKSPACE,

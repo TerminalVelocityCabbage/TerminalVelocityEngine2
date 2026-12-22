@@ -14,7 +14,7 @@ import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimat
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationController;
 import com.terminalvelocitycabbage.engine.client.sound.SoundDeviceManager;
 import com.terminalvelocitycabbage.engine.client.sound.SoundManager;
-import com.terminalvelocitycabbage.engine.client.ui.UIContext;
+import com.terminalvelocitycabbage.engine.client.ui.UIInput;
 import com.terminalvelocitycabbage.engine.client.window.InputCallbackListener;
 import com.terminalvelocitycabbage.engine.client.window.WindowManager;
 import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
@@ -65,7 +65,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     private final CommandDispatcher commandDispatcher = new CommandDispatcher();
 
     //UI stuff
-    private final UIContext uiContext;
+    private final UIInput uiInput = new UIInput();
     private long nvgContext;
 
     public ClientBase(String namespace, int ticksPerSecond) {
@@ -79,7 +79,6 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         soundDeviceManager = new SoundDeviceManager();
         inputHandler = new InputHandler();
         inputCallbackListener = new InputCallbackListener();
-        uiContext = new UIContext();
         meshRegistry = new Registry<>();
         tvAnimationRegistry = new Registry<>();
         tvAnimationControllerRegistry = new Registry<>();
@@ -258,8 +257,8 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         return commandDispatcher;
     }
 
-    public UIContext getUIContext() {
-        return uiContext;
+    public UIInput getUIInput() {
+        return uiInput;
     }
 
     public long getNvgContext() {

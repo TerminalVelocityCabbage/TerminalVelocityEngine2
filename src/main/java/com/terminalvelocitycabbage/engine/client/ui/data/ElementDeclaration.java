@@ -1,7 +1,7 @@
 package com.terminalvelocitycabbage.engine.client.ui.data;
 
-import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.ui.UI;
+import com.terminalvelocitycabbage.engine.client.ui.UIContext;
 import com.terminalvelocitycabbage.engine.client.ui.data.configs.*;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Color;
@@ -22,7 +22,7 @@ public record ElementDeclaration(
             return builder().build();
         }
 
-        var uiContext = ClientBase.getInstance().getUIContext();
+        var uiContext = UIContext.current();
         if (uiContext.getCachedElementDeclaration(declaration).isPresent()) {
             return uiContext.getCachedElementDeclaration(declaration).get();
         }

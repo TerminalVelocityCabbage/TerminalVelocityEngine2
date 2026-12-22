@@ -47,8 +47,19 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     private List<LayoutElement> sortedFloatingCache;
     private Map<Integer, Integer> declarationOrderCache;
 
+    private final UIContext uiContext = new UIContext(); // this node's own layout, widget state and selection; input is shared
     private final Map<Integer, Integer> nvgImageCache = new HashMap<>();
     private final Set<Integer> selectableIds = new HashSet<>(); // the ids declared with selectableText this frame
+    private final Map<Integer, Painter> painters = new HashMap<>(); // the ids declared with canvas this frame, and what draws them
+    private Map<Integer, float[]> visibleBoxes = Map.of(); // last frame's: the part of each element no clipping ancestor cut away
+
+    /**
+     * Draws into an element's box with NanoVG, after its background, for shapes declarations can't make (icons, slider knobs).
+     */
+    @FunctionalInterface
+    public interface Painter {
+        void paint(long nvg, float x, float y, float width, float height);
+    }
 
     private int getOrCreateNvgImage(long nvg, Texture texture) {
         int textureId = texture.getTextureID();
@@ -71,7 +82,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     public void init(RenderGraph renderGraph) {
         super.init(renderGraph);
         for (Class<? extends Event> eventClass : getInterestedEvents()) {
-            getUIContext().listenTo(eventClass);
+            ClientBase.getInstance().getUIInput().listenTo(eventClass);
         }
     }
 
@@ -102,6 +113,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         sortedFloatingCache = null;
         declarationOrderCache = null;
         selectableIds.clear();
+        painters.clear();
 
         UIContext context = getUIContext();
         context.beginFrame(properties.getWidth(), properties.getHeight());
@@ -118,7 +130,10 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         Map<Integer, UIElementData> nextFrameData = new HashMap<>();
         collectElementData(context.getRootElement(), nextFrameData);
         context.endFrame(nextFrameData);
-        
+        var visible = new HashMap<Integer, float[]>();
+        collectVisibleBoxes(context.getRootElement(), new float[]{-Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, visible);
+        visibleBoxes = visible;
+
         // 4. Render
         long nvg = ClientBase.getInstance().getNvgContext();
 
@@ -232,6 +247,18 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
 
     protected UIElement selectableText(String idLabel, String text, TextElementConfig props) {
         return selectableText(id(idLabel), text, props);
+    }
+
+    /**
+     * Declares an element drawn by painter, inside the box its props give it.
+     * @param id The ID for this element.
+     * @param props The configuration properties for the element.
+     * @param painter What draws it, each frame.
+     * @return A handle to the declared element.
+     */
+    protected UIElement canvas(int id, String props, Painter painter) {
+        painters.put(id, painter);
+        return container(id, props, null);
     }
 
     protected UIElement image(String props) {
@@ -384,17 +411,19 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         float scrollbarHeight = contentHeight > 0 ? (containerHeight * (containerHeight / contentHeight)) : containerHeight;
         scrollbarHeight = Math.max(Math.min(containerHeight, 20f), Math.min(containerHeight, scrollbarHeight));
 
-        // Dragging the scrollbar: a press on it grabs it where the pointer is on it, and while the button stays down the bar
-        // follows the pointer, wherever on screen that goes
-        int scrollbarId = getUIContext().hashString(id + "_scrollbar", 0, id);
+        // Dragging the scrollbar: its track runs the container's height down its right padding (at least the bar's width), so a
+        // press anywhere on it grabs the bar, where the pointer is on the bar, or by its middle off it, jumping there. While the
+        // button stays down the bar follows the pointer, wherever on screen that goes
+        int trackId = getUIContext().hashString(id + "_scroll_track", 0, id);
+        int scrollbarId = getUIContext().hashString(id + "_scrollbar", 0, trackId);
         State<Boolean> dragging = useState(id + "_scroll_dragging", false);
         State<Float> grabOffset = useState(id + "_scroll_grab", 0f);
         float pointerY = getUIContext().getInputState().getMousePosition().y;
         if (!getUIContext().getInputState().isLeftDown()) {
             dragging.setValue(false);
-        } else if (scrollableRange > 0 && heardEvent(scrollbarId, UIClickEvent.EVENT) != null) {
+        } else if (scrollableRange > 0 && heardEvent(trackId, UIClickEvent.EVENT) != null) {
             dragging.setValue(true);
-            grabOffset.setValue(pointerY - new UIElement(scrollbarId, getUIContext()).y());
+            grabOffset.setValue(heardEvent(scrollbarId, UIClickEvent.EVENT) != null ? pointerY - new UIElement(scrollbarId, getUIContext()).y() : scrollbarHeight / 2);
         }
         float track = containerHeight - scrollbarHeight;
         if (dragging.getValue() && scrollableRange > 0 && track > 0) {
@@ -445,19 +474,28 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
                 FloatingElementConfig.builder()
                         .offset(new Vector2f(0, scrollbarOffset))
                         .expand(scrollbarDecl.floating() != null ? scrollbarDecl.floating().expand() : null)
-                        .attachTo(UI.FloatingAttachToElement.ELEMENT_WITH_ID, id)
+                        .attachTo(UI.FloatingAttachToElement.ELEMENT_WITH_ID, trackId)
                         .attachPoints(new FloatingAttachPoints(UI.FloatingAttachPointType.TOP_RIGHT, UI.FloatingAttachPointType.TOP_RIGHT))
-                        .pointerCaptureMode(UI.PointerCaptureMode.CAPTURE)
+                        .pointerCaptureMode(UI.PointerCaptureMode.PASSTHROUGH) // so presses on it reach the track too
                         .build(),
                 scrollbarDecl.clip(),
                 scrollbarDecl.border()
         );
 
+        float trackWidth = Math.max(containerDecl.layout().padding().right(), new UIElement(scrollbarId, getUIContext()).width());
+        var trackDecl = ElementDeclaration.builder()
+                .layout(LayoutConfig.builder().sizing(new Sizing(SizingAxis.fixed(trackWidth), SizingAxis.fixed(containerHeight))))
+                .floating(FloatingElementConfig.builder()
+                        .attachTo(UI.FloatingAttachToElement.ELEMENT_WITH_ID, id)
+                        .attachPoints(new FloatingAttachPoints(UI.FloatingAttachPointType.TOP_RIGHT, UI.FloatingAttachPointType.TOP_RIGHT))
+                        .pointerCaptureMode(UI.PointerCaptureMode.CAPTURE))
+                .build();
+
         return container(id, finalContainerDecl, () -> {
             container(id + "_scroll_container", contentContainerDecl, children);
             // Only show scrollbar if content is larger than container
             if (scrollableRange > 0) {
-                container(id + "_scrollbar", finalScrollbarDecl, () -> {});
+                container(id + "_scroll_track", trackDecl, () -> container(id + "_scrollbar", finalScrollbarDecl, () -> {}));
             }
         });
     }
@@ -485,7 +523,6 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     protected UIElement input(int id, ElementDeclaration containerDecl, ElementDeclaration cursorDecl, TextElementConfig textProps) {
         State<String> text = useState(id + "_text", "");
         State<Boolean> focused = useState(id + "_focused", false);
-        State<Boolean> backspacePressed = useState(id + "_backspace_pressed", false);
 
         if (heardEvent(UIClickEvent.EVENT) != null) {
             focused.setValue(heardEvent(id, UIClickEvent.EVENT) != null);
@@ -495,10 +532,9 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
             for (Event event : heardEvents(UICharInputEvent.EVENT)) {
                 if (event instanceof UICharInputEvent charInputEvent) {
                     if (charInputEvent.isSpecialInput()) {
-                        if (!text.getValue().isEmpty() && charInputEvent.isBackspace() && !backspacePressed.getValue()) {
+                        if (!text.getValue().isEmpty() && charInputEvent.isBackspace()) {
                             text.setValue(text.getValue().substring(0, text.getValue().length() - 1));
                         }
-                        backspacePressed.setValue(!backspacePressed.getValue());
                     } else {
                         text.setValue(text.getValue() + charInputEvent.getCharacterString());
                     }
@@ -571,6 +607,9 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     protected boolean isPositionInside(Vector2f pos, int elementId) {
         UIElementData data = getUIContext().getElementData(elementId);
         if (!data.found()) return false;
+        // rows scrolled out of a list keep their place on screen, where they mustn't be hovered or clicked
+        float[] visible = visibleBoxes.get(elementId);
+        if (visible != null && (pos.x < visible[0] || pos.y < visible[1] || pos.x > visible[2] || pos.y > visible[3])) return false;
 
         BoundingBox bb = data.boundingBox();
         return pos.x >= bb.position().x && pos.x <= bb.position().x + bb.size().x &&
@@ -670,12 +709,15 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
             sortedFloatingCache = allFloating;
         }
 
-        boolean targetIsFloating = element.declaration() != null && element.declaration().floating() != null;
-        int targetZ = targetIsFloating ? element.declaration().floating().zIndex() : Integer.MIN_VALUE;
-        int targetDeclIndex = declarationOrderCache.get(elementId);
+        // An element inside a floating one (a popup's options) is on that one's layer: compared by its z, and not covered by it
+        var layer = element;
+        while (layer != null && (layer.declaration() == null || layer.declaration().floating() == null)) layer = layer.parent();
+        int targetZ = layer != null ? layer.declaration().floating().zIndex() : Integer.MIN_VALUE;
+        int targetDeclIndex = declarationOrderCache.get(layer != null ? layer.id() : elementId);
 
         for (LayoutElement floatingElement : sortedFloatingCache) {
-            if (floatingElement.id() == elementId) break; // Reached the element itself
+            if (floatingElement == layer) break; // Reached the element's own layer
+            if (isAncestor(floatingElement, element)) continue; // a floating element inside another (a popup's scrollbar)
 
             // Does this floating element capture input and cover the position?
             if (floatingElement.declaration().floating().pointerCaptureMode() == UI.PointerCaptureMode.CAPTURE &&
@@ -705,6 +747,11 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
             if (found != null) return found;
         }
         return null;
+    }
+
+    private static boolean isAncestor(LayoutElement ancestor, LayoutElement element) {
+        for (var parent = element.parent(); parent != null; parent = parent.parent()) if (parent == ancestor) return true;
+        return false;
     }
 
     private void collectCapturingFloatingElements(LayoutElement element, List<LayoutElement> results) {
@@ -815,12 +862,29 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         }
     }
 
+    // The part of each element under this one that shows, as left, top, right and bottom: its box cut down by every clipping
+    // container around it, as rendering's scissors cut it
+    private void collectVisibleBoxes(LayoutElement element, float[] clip, Map<Integer, float[]> boxes) {
+        if (element == null) return;
+        float[] visible = {Math.max(clip[0], element.getX()), Math.max(clip[1], element.getY()),
+                Math.min(clip[2], element.getX() + element.getWidth()), Math.min(clip[3], element.getY() + element.getHeight())};
+        boxes.put(element.id(), visible);
+        boolean clipping = element.declaration() != null && element.declaration().clip() != null && (element.declaration().clip().horizontal() || element.declaration().clip().vertical());
+        for (LayoutElement child : element.children()) collectVisibleBoxes(child, clipping ? visible : clip, boxes);
+    }
+
     private void renderElement(long nvg, LayoutElement element) {
 
         if (element.isText()) {
             renderText(nvg, element);
         } else {
             renderContainer(nvg, element);
+            Painter painter = painters.get(element.id());
+            if (painter != null) {
+                nvgSave(nvg);
+                painter.paint(nvg, element.getX(), element.getY(), element.getWidth(), element.getHeight());
+                nvgRestore(nvg);
+            }
 
             boolean clipping = element.declaration() != null && element.declaration().clip() != null && (element.declaration().clip().horizontal() || element.declaration().clip().vertical());
             if (clipping) {
@@ -1057,7 +1121,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     }
 
     protected UIContext getUIContext() {
-        return ClientBase.getInstance().getUIContext();
+        return uiContext;
     }
 
     protected static String props(String... props) {

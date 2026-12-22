@@ -15,19 +15,6 @@ public class UIInputState {
     public UIInputState() {
     }
 
-    public void copyFrom(UIInputState other) {
-        synchronized (other) {
-            this.mousePosition.set(other.mousePosition);
-            this.leftDown = other.leftDown;
-            this.events.clear();
-            this.events.addAll(other.events);
-        }
-    }
-
-    public void resetOneTimeState() {
-        events.clear();
-    }
-
     // Whether the left mouse button is held this frame, for dragging
     public boolean isLeftDown() {
         return leftDown;

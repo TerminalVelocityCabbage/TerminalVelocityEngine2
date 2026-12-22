@@ -76,6 +76,8 @@ public class WindowThread extends Thread {
                 properties.resize(width[0], height[0]);
                 if (properties.isResized()) glViewport(0, 0, properties.getWidth(), properties.getHeight());
 
+                //Every UI node of this frame reads the input heard since the last one
+                ClientBase.getInstance().getUIInput().nextFrame();
                 //Clear the last frame and render a new one
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 ClientBase.getInstance().getRenderGraphRegistry().get(properties.getActiveScene().getRenderGraph()).render(getProperties(), preciseDeltaTime);

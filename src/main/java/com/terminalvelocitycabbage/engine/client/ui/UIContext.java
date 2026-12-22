@@ -4,7 +4,6 @@ import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.ui.data.*;
 import com.terminalvelocitycabbage.engine.client.ui.data.configs.LayoutConfig;
 import com.terminalvelocitycabbage.engine.client.ui.data.configs.TextElementConfig;
-import com.terminalvelocitycabbage.engine.event.Event;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.state.State;
 import org.lwjgl.glfw.GLFW;
@@ -25,10 +24,6 @@ public class UIContext {
     private final Stack<Integer> idStack = new Stack<>();
     private final Stack<Integer> autoIdCounterStack = new Stack<>();
     private final Stack<Integer> hookIndexStack = new Stack<>();
-    private final Set<Class<? extends Event>> registeredEvents = new HashSet<>();
-
-    private final UIInputState currentInputState = new UIInputState();
-    private final UIInputState pendingInputState = new UIInputState();
 
     private final Map<Integer, Object> persistentStates = new HashMap<>();
     private final Set<Integer> accessedStatesThisFrame = new HashSet<>();
@@ -41,15 +36,20 @@ public class UIContext {
     private final Map<String, TextElementConfig> textElementConfigCache = new HashMap<>();
 
     private final UISelection selection = new UISelection();
-    private volatile boolean leftDown; // set from the input thread by UIClickController
+
+    // The context of the UI node being declared on this thread, for the configs parsed while it declares
+    private static final ThreadLocal<UIContext> CURRENT = new ThreadLocal<>();
 
     public UIContext() {
         autoIdCounterStack.push(0);
         hookIndexStack.push(0);
     }
 
-    public void setLeftDown(boolean leftDown) {
-        this.leftDown = leftDown;
+    /**
+     * @return The context of the UI render node declaring its UI on this thread, as each node keeps its own.
+     */
+    public static UIContext current() {
+        return CURRENT.get();
     }
 
     public UISelection getSelection() {
@@ -63,22 +63,13 @@ public class UIContext {
         if (!text.isEmpty() && window != -1) GLFW.glfwSetClipboardString(window, text);
     }
 
-    public void listenTo(Class<? extends Event> eventClass) {
-        if (registeredEvents.add(eventClass)) {
-            ClientBase.getInstance().getEventBus().subscribe(eventClass).handle(event -> {
-                synchronized (pendingInputState) {
-                    pendingInputState.getEvents().add((Event) event);
-                }
-            });
-        }
-    }
-
     public UIElementData getElementData(int id) {
         return lastFrameElementData.getOrDefault(id, UIElementData.DEFAULT);
     }
 
+    // This frame's input, the same for every node
     public UIInputState getInputState() {
-        return currentInputState;
+        return ClientBase.getInstance().getUIInput().getState();
     }
 
     public void pushId(int id) {
@@ -139,15 +130,7 @@ public class UIContext {
 
     public void beginFrame(float width, float height) {
         lastFrameRootElement = rootElement;
-
-        // Snapshot input
-        currentInputState.copyFrom(pendingInputState);
-        pendingInputState.resetOneTimeState();
-
-        // Update continuous state
-        var listener = ClientBase.getInstance().getInputCallbackListener();
-        currentInputState.getMousePosition().set((float)listener.getMouseX(), (float)listener.getMouseY());
-        currentInputState.setLeftDown(leftDown);
+        CURRENT.set(this);
 
         idStack.clear();
         autoIdCounterStack.clear();
