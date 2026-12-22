@@ -333,10 +333,11 @@ public class BlockbenchModelConverter {
                             Config uvMap = (Config) uvObj;
                             tomlTextures.set("px_uv", getFaceUv(uvMap, "west", true, false));
                             tomlTextures.set("nx_uv", getFaceUv(uvMap, "east", true, false));
-                            tomlTextures.set("py_uv", getFaceUv(uvMap, "up", true, true));
-                            tomlTextures.set("ny_uv", getFaceUv(uvMap, "down", true, true));
-                            tomlTextures.set("pz_uv", getFaceUv(uvMap, "south", false, false));
-                            tomlTextures.set("nz_uv", getFaceUv(uvMap, "north", false, false));
+                            tomlTextures.set("py_uv", getFaceUv(uvMap, "up", false, true));
+                            tomlTextures.set("ny_uv", getFaceUv(uvMap, "down", false, true));
+                            // The X axis is mirrored between Bedrock and TVE, so every face's U is flipped (not just the X faces)
+                            tomlTextures.set("pz_uv", getFaceUv(uvMap, "south", true, false));
+                            tomlTextures.set("nz_uv", getFaceUv(uvMap, "north", true, false));
                         }
                         
                         tomlCube.set("textures", tomlTextures);

@@ -12,6 +12,7 @@ import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 public class TVModelDataMesh extends DataMesh {
 
@@ -20,11 +21,31 @@ public class TVModelDataMesh extends DataMesh {
 
     private final TVModel model;
     private final String layerName;
+    private final Set<String> excludedBones;
     private int[] indices;
 
     public TVModelDataMesh(TVModel model, String layerName) {
+        this(model, layerName, Set.of());
+    }
+
+    // Leaves out the cubes on excludedBones and on bones below them
+    public TVModelDataMesh(TVModel model, String layerName, Set<String> excludedBones) {
         this.model = model;
         this.layerName = layerName;
+        this.excludedBones = excludedBones;
+    }
+
+    // Whether the cube hangs from an excluded bone, directly or through its parent cubes and bones
+    private boolean isExcluded(TVModel.TVModelCube cube) {
+        if (excludedBones.isEmpty()) return false;
+        String name = cube.parent().orElse(null);
+        while (name != null) {
+            if (excludedBones.contains(name)) return true;
+            var bone = model.bones().get(name);
+            var cubeParent = model.cubes().get(name);
+            name = bone != null ? bone.parent().orElse(null) : cubeParent != null ? cubeParent.parent().orElse(null) : null;
+        }
+        return false;
     }
 
     @Override
@@ -35,7 +56,7 @@ public class TVModelDataMesh extends DataMesh {
         if (textureSize == null) return new Vertex[0];
 
         for (TVModel.TVModelCube cube : model.cubes().values()) {
-            if (cube.textures().layer().equals(layerName)) {
+            if (cube.textures().layer().equals(layerName) && !isExcluded(cube)) {
                 addCube(cube, vertexList, indexList, format, textureSize);
             }
         }

@@ -12,7 +12,9 @@ import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.registry.Registry;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class ModelConfigRegistrationEvent extends RegistryEvent<ModelConfig> {
 
@@ -40,10 +42,14 @@ public class ModelConfigRegistrationEvent extends RegistryEvent<ModelConfig> {
     }
 
     private void createModel(String namespace, TVModel model, VertexFormat meshFormat) {
-        // Register meshes for each layer
-        for (String layer : model.metadata().textureLayers().keySet()) {
-            Identifier meshId = new Identifier(namespace, "mesh", model.metadata().name() + "_" + layer);
-            meshRegistry.register(meshId, new Mesh(meshFormat, new TVModelDataMesh(model, layer)));
+        // Register meshes for each layer, shared by the variants that hide no bones and one set per variant that does
+        Set<Identifier> registered = new HashSet<>();
+        for (String variantName : model.variants().keySet()) {
+            var excluded = model.excludedBones(model.variants().get(variantName));
+            for (String layer : model.metadata().textureLayers().keySet()) {
+                Identifier meshId = TVModel.meshIdentifier(namespace, model, variantName, layer);
+                if (registered.add(meshId)) meshRegistry.register(meshId, new Mesh(meshFormat, new TVModelDataMesh(model, layer, excluded)));
+            }
         }
         // Register model config for each variant
         for (String variantName : model.variants().keySet()) {

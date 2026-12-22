@@ -78,7 +78,7 @@ public class BlockbenchModelConverterTest {
         assertFalse(content.contains("offset = "), "Bone should not have redundant offset");
         
         // Cube
-        assertTrue(content.contains("nz_uv = [0, 0, 1, 1]"), "Per-face UV should be converted from uv + uv_size");
+        assertTrue(content.contains("nz_uv = [1, 0, 0, 1]"), "Per-face UV should be converted from uv + uv_size, flipped horizontally like every other face");
         
         // Anchor
         assertTrue(content.contains("name = \"anchor1\""), "Should contain anchor name");
@@ -155,8 +155,8 @@ public class BlockbenchModelConverterTest {
             assertEquals(List.of(8, 0, 0, 8), textures.get("px_uv"));
             // East (-X) should be flipped horizontally compared to input [8,0,16,8] -> [16,0,8,8]
             assertEquals(List.of(16, 0, 8, 8), textures.get("nx_uv"));
-            // Down (-Y) should have rotation 90 and be flipped both horizontally and vertically [0, 8, 8, 16] -> [8, 16, 0, 8]
-            assertEquals(List.of(8, 16, 0, 8, 90), textures.get("ny_uv"));
+            // Down (-Y) should have rotation 90 and be flipped vertically only [0, 8, 8, 16] -> [0, 16, 8, 8]
+            assertEquals(List.of(0, 16, 8, 8, 90), textures.get("ny_uv"));
         } finally {
             Files.deleteIfExists(tempJson);
         }

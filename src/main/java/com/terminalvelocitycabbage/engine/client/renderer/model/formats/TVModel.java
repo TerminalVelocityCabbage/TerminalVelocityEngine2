@@ -45,6 +45,23 @@ public record TVModel(
         return new Skeleton(skeletonBones, boneIndices, TVAnimationEvaluator.evaluate((TVAnimation) null, 0, skeleton));
     }
 
+    // The bones a variant hides: its own exclude_bones plus those of its parents (the default variant when it names none)
+    public Set<String> excludedBones(TVModelVariant variant) {
+        Set<String> excluded = new HashSet<>();
+        Set<String> visited = new HashSet<>();
+        for (TVModelVariant v = variant; v != null && visited.add(v.name()); v = v.parent() != null ? variants.get(v.parent()) : metadata.defaultVariant()) {
+            excluded.addAll(v.excludedBones());
+        }
+        return excluded;
+    }
+
+    // A variant that hides bones has meshes of its own; every other shares the model's mesh for the layer
+    public static Identifier meshIdentifier(String namespace, TVModel model, String variantName, String layer) {
+        String name = model.metadata().name();
+        boolean hidesBones = !model.excludedBones(model.variants().get(variantName)).isEmpty();
+        return new Identifier(namespace, "mesh", name + (hidesBones ? "_" + variantName : "") + "_" + layer);
+    }
+
     public static ModelConfig configOf(String namespace, TVModel model, String variantName) {
         TVModelVariant variant = model.variants().get(variantName);
         if (variant == null) {
@@ -62,7 +79,7 @@ public record TVModel(
                 continue;
             }
 
-            Identifier meshId = new Identifier(namespace, "mesh", model.metadata().name() + "_" + layer);
+            Identifier meshId = meshIdentifier(namespace, model, variantName, layer);
             pairs.add(new MeshTexturePair(meshId, textureId));
         }
 
