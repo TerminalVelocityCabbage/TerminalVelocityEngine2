@@ -10,7 +10,7 @@ import com.terminalvelocitycabbage.engine.util.ClassUtils;
 import com.terminalvelocitycabbage.engine.util.touples.Pair;
 import com.terminalvelocitycabbage.templates.ecs.components.PositionComponent;
 import com.terminalvelocitycabbage.templates.ecs.systems.SpatialIndexSystem;
-import org.joml.Vector3fc;
+import org.joml.Vector3dc;
 
 import javax.management.ReflectionException;
 import java.io.ByteArrayInputStream;
@@ -409,7 +409,7 @@ public class Manager {
      * @param radius The distance to search within
      * @param action Run once per entity found
      */
-    public void forEachWithin(Vector3fc center, float radius, Consumer<Entity> action) {
+    public void forEachWithin(Vector3dc center, float radius, Consumer<Entity> action) {
         spatialIndex.forEachWithin(this, center, radius, action);
     }
 

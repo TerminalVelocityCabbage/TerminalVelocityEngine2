@@ -2,7 +2,7 @@ package com.terminalvelocitycabbage.engine.ecs;
 
 import com.terminalvelocitycabbage.templates.ecs.components.PositionComponent;
 import com.terminalvelocitycabbage.templates.ecs.systems.SpatialIndexSystem;
-import org.joml.Vector3f;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,15 +22,15 @@ public class SpatialIndexTest {
         manager.setSpatialIndexCellSize(4);
     }
 
-    Entity at(float x, float y, float z) {
+    Entity at(double x, double y, double z) {
         var entity = manager.createEntity();
         entity.addComponent(PositionComponent.class).setPosition(x, y, z);
         return entity;
     }
 
-    Set<Entity> within(float x, float y, float z, float radius) {
+    Set<Entity> within(double x, double y, double z, float radius) {
         Set<Entity> found = new HashSet<>();
-        manager.forEachWithin(new Vector3f(x, y, z), radius, found::add);
+        manager.forEachWithin(new Vector3d(x, y, z), radius, found::add);
         return found;
     }
 
@@ -44,6 +44,15 @@ public class SpatialIndexTest {
         manager.updateSpatialIndex();
 
         assertEquals(Set.of(origin, near, edge), within(0, 0, 0, 5));
+    }
+
+    @Test
+    void tellsEntitiesApartFarFromTheOrigin() {
+        var near = at(10_000_000.25, 0, 0);
+        at(10_000_000.75, 0, 0);
+        manager.updateSpatialIndex();
+
+        assertEquals(Set.of(near), within(10_000_000, 0, 0, 0.5f));
     }
 
     @Test

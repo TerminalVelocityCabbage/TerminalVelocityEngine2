@@ -1,7 +1,7 @@
 package com.terminalvelocitycabbage.engine.ecs;
 
 import com.terminalvelocitycabbage.templates.ecs.components.PositionComponent;
-import org.joml.Vector3fc;
+import org.joml.Vector3dc;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +30,7 @@ final class SpatialIndex {
         this.cells = cells;
     }
 
-    void forEachWithin(Manager manager, Vector3fc center, float radius, Consumer<Entity> action) {
+    void forEachWithin(Manager manager, Vector3dc center, float radius, Consumer<Entity> action) {
         //Never built: every positioned entity is a candidate
         var cells = this.cells;
         if (cells == null) {
@@ -51,13 +51,13 @@ final class SpatialIndex {
     }
 
     //Runs action if entity is still active and its current position is within radius of center
-    private static void test(Manager manager, Entity entity, Vector3fc center, float radius, Consumer<Entity> action) {
+    private static void test(Manager manager, Entity entity, Vector3dc center, float radius, Consumer<Entity> action) {
         //Skips entities freed since the rebuild, which have no components and aren't active
         if (manager.getEntityWithID(entity.getID()) != entity || !entity.hasComponent(PositionComponent.class)) return;
         if (entity.getComponentUnsafe(PositionComponent.class).getPosition().distanceSquared(center) <= radius * radius) action.accept(entity);
     }
 
-    private int cell(float coordinate) {
+    private int cell(double coordinate) {
         return (int) Math.floor(coordinate / cellSize);
     }
 
