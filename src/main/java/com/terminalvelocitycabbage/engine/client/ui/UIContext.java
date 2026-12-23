@@ -36,6 +36,7 @@ public class UIContext {
     private final Map<String, TextElementConfig> textElementConfigCache = new HashMap<>();
 
     private final UISelection selection = new UISelection();
+    private float scale = 1; // window pixels per unit
 
     // The context of the UI node being declared on this thread, for the configs parsed while it declares
     private static final ThreadLocal<UIContext> CURRENT = new ThreadLocal<>();
@@ -67,9 +68,14 @@ public class UIContext {
         return lastFrameElementData.getOrDefault(id, UIElementData.DEFAULT);
     }
 
-    // This frame's input, the same for every node
+    // This frame's input, the same for every node but for the mouse, which is in this node's units
     public UIInputState getInputState() {
-        return ClientBase.getInstance().getUIInput().getState();
+        var shared = ClientBase.getInstance().getUIInput().getState();
+        return scale == 1 ? shared : shared.scaled(scale);
+    }
+
+    public float getScale() {
+        return scale;
     }
 
     public void pushId(int id) {
@@ -128,7 +134,9 @@ public class UIContext {
         return hash;
     }
 
-    public void beginFrame(float width, float height) {
+    // In units, each scale pixels of the window
+    public void beginFrame(float width, float height, float scale) {
+        this.scale = scale;
         lastFrameRootElement = rootElement;
         CURRENT.set(this);
 

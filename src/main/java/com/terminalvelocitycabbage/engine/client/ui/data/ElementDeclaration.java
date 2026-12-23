@@ -7,6 +7,8 @@ import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Color;
 import org.joml.Vector2f;
 
+import java.util.Arrays;
+
 public record ElementDeclaration(
         LayoutConfig layout,
         Color backgroundColor,
@@ -147,6 +149,12 @@ public record ElementDeclaration(
                 case "atlas" -> builder.imageBuilder().atlasIdentifier(Identifier.fromString(val));
                 case "img-rounded" -> builder.imageBuilder().cornerRadius(new CornerRadius(parseDim(val).value()));
                 case "img-bg" -> builder.imageBuilder().backgroundColor(parseColor(val));
+                // one border for every side, or left,top,right,bottom
+                case "img-slice", "img-slice-tile" -> {
+                    var sides = Arrays.stream(val.split(",")).mapToInt(Integer::parseInt).toArray();
+                    boolean each = sides.length == 4, tile = key.equals("img-slice-tile");
+                    builder.imageBuilder().slice(new NineSlice(sides[0], sides[each ? 1 : 0], sides[each ? 2 : 0], sides[each ? 3 : 0], tile));
+                }
             }
         }
 

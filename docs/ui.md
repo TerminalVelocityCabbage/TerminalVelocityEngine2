@@ -247,7 +247,13 @@ img-[(id)]              sets the image identifier to be rendered
 atlas-[(id)]            sets the atlas identifier for the image
 img-rounded-[(dim)]     sets the corner radius for the image background
 img-bg-[(col)]          sets the background color for the image
+img-slice-[(px)]        nine-slices the image: corners (px) texture pixels wide keep their size, edges and middle stretch
+img-slice-tile-[(px)]   the same, but edges and middle repeat at their own size
 ```
+Both slices also take four borders, `img-slice-[left,top,right,bottom]`. A sliced image never sizes its element: with `fit` it wraps the children.
+
+## Scale
+Override `scale(WindowProperties)` in a `UIRenderNode` to draw all of it larger: every size, text and the mouse are then in units of that many pixels. Keep it a whole number for pixel art.
 
 ## Text
 Configures a text element

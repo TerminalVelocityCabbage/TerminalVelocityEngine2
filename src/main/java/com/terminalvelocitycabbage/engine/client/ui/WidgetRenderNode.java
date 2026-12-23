@@ -335,7 +335,7 @@ public abstract class WidgetRenderNode extends UIRenderNode {
             if (text.getValue().isEmpty() && !focus) text(placeholder, mutedLabel);
             else text(text.getValue(), label);
             // the caret, blinking
-            if (focus && System.currentTimeMillis() % 1000 < 500) container("w-[2px] h-[16px] ml-[1px] " + bg(styled.text()), null);
+            if (focus && System.currentTimeMillis() % 1000 < 500) container("w-[2px] h-" + px(styled.fontSize()) + " ml-[1px] " + bg(styled.text()), null);
         });
         return text;
     }

@@ -92,6 +92,14 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
     protected abstract Class<? extends Event>[] getInterestedEvents();
 
     /**
+     * How many pixels of the window a unit of this node's UI covers. Everything it declares, text included, and the mouse
+     * positions it reads are in units. Whole numbers keep pixel art even.
+     */
+    protected float scale(WindowProperties properties) {
+        return 1;
+    }
+
+    /**
      * Hook for users to define the UI structure.
      */
     protected abstract void declareUI();
@@ -116,7 +124,8 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         painters.clear();
 
         UIContext context = getUIContext();
-        context.beginFrame(properties.getWidth(), properties.getHeight());
+        float scale = scale(properties), width = properties.getWidth() / scale, height = properties.getHeight() / scale;
+        context.beginFrame(width, height, scale);
         
         // 1. Declare UI
         declareUI();
@@ -124,7 +133,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         
         // 2. Layout
         UILayoutEngine layoutEngine = new UILayoutEngine(this);
-        layoutEngine.runLayout(context.getRootElement(), properties.getWidth(), properties.getHeight());
+        layoutEngine.runLayout(context.getRootElement(), width, height);
         
         // 3. Store layout for next frame queries
         Map<Integer, UIElementData> nextFrameData = new HashMap<>();
@@ -138,7 +147,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         long nvg = ClientBase.getInstance().getNvgContext();
 
         updateSelection(nvg, context);
-        nvgBeginFrame(nvg, properties.getWidth(), properties.getHeight(), 1.0f); // TODO devicePixelRatio
+        nvgBeginFrame(nvg, width, height, scale); // text is rasterized at its size on screen
         renderElement(nvg, context.getRootElement());
         nvgEndFrame(nvg);
 
@@ -783,7 +792,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
 
         for (Event event : heardEvents(UIClickEvent.EVENT)) {
             if (event instanceof UIClickEvent click && click.getButton() == MouseInput.Button.LEFT_CLICK) {
-                selection.start(pointAt(nvg, selectables, click.getPosition(), true));
+                selection.start(pointAt(nvg, selectables, new Vector2f(click.getPosition()).div(context.getScale()), true));
             }
         }
         var input = context.getInputState();
@@ -966,7 +975,9 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
                         }
                     }
 
-                    try (MemoryStack stack = stackPush()) {
+                    if (imageConfig.slice() != null) {
+                        renderSliced(nvg, nvgImage, texture, imageConfig.slice(), sx, sy, sw, sh, x, y, w, h);
+                    } else                     try (MemoryStack stack = stackPush()) {
                         NVGPaint paint = NVGPaint.malloc(stack);
                         float scaleX = w / sw;
                         float scaleY = h / sh;
@@ -1038,6 +1049,28 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
                 }
             }
         }
+    }
+
+    // Draws the part of a texture at sx, sy over an element as its slices say. Each patch lies on whole pixels of the window and isn't
+    // antialiased, or the ones next to each other would show a seam
+    private void renderSliced(long nvg, int nvgImage, Texture texture, NineSlice slice, float sx, float sy, float sw, float sh, float x, float y, float w, float h) {
+        float scale = getUIContext().getScale();
+        nvgShapeAntiAlias(nvg, false);
+        slice.forEachPatch(sw, sh, w, h, patch -> {
+            float left = Math.round((x + patch.x()) * scale) / scale, top = Math.round((y + patch.y()) * scale) / scale;
+            float width = Math.round((x + patch.x() + patch.width()) * scale) / scale - left, height = Math.round((y + patch.y() + patch.height()) * scale) / scale - top;
+            if (width <= 0 || height <= 0) return;
+            float scaleX = width / patch.sourceWidth(), scaleY = height / patch.sourceHeight();
+            try (MemoryStack stack = stackPush()) {
+                var paint = nvgImagePattern(nvg, left - (sx + patch.sourceX()) * scaleX, top - (sy + patch.sourceY()) * scaleY,
+                        texture.getWidth() * scaleX, texture.getHeight() * scaleY, 0, nvgImage, 1, NVGPaint.malloc(stack));
+                nvgBeginPath(nvg);
+                nvgRect(nvg, left, top, width, height);
+                nvgFillPaint(nvg, paint);
+                nvgFill(nvg);
+            }
+        });
+        nvgShapeAntiAlias(nvg, true);
     }
 
     private void renderText(long nvg, LayoutElement element) {

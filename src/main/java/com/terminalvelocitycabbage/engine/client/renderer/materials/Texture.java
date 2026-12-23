@@ -78,6 +78,8 @@ public abstract class Texture {
         glGenerateMipmap(GL_TEXTURE_2D);
 
         this.textureID = textureID;
+        this.width = width;
+        this.height = height;
     }
 
     /**

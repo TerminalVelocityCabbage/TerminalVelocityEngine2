@@ -75,6 +75,7 @@ public class UILayoutEngine {
         // Before positioning children, we must ensure they have their sizes and relative positions calculated
         // calculatePositions(element) was skipped for floating elements in Pass 2
         calculatePositions(element);
+        updateSizing(element);
 
         LayoutElement target = switch (config.attachTo()) {
             case PARENT -> element.parent();
@@ -235,8 +236,8 @@ public class UILayoutEngine {
             case FIT -> {
                 float size = 0;
 
-                // Handle Image FIT
-                if (decl != null && decl.image() != null) {
+                // Handle Image FIT; a sliced image fits any size, so its element takes its children's
+                if (decl != null && decl.image() != null && decl.image().slice() == null) {
                     Vector2f dims = dataSource.getImageDimensions(decl.image().imageIdentifier(), decl.image().atlasIdentifier());
                     size = isWidth ? dims.x : dims.y;
                 } else {
@@ -551,7 +552,7 @@ public class UILayoutEngine {
         ElementDeclaration decl = element.declaration();
         if (decl == null) return 0;
         if (decl.layout() != null && decl.layout().aspectRatio() > 0) return decl.layout().aspectRatio();
-        if (decl.image() != null) {
+        if (decl.image() != null && decl.image().slice() == null) {
             Vector2f dims = dataSource.getImageDimensions(decl.image().imageIdentifier(), decl.image().atlasIdentifier());
             if (dims.x > 0 && dims.y > 0) return dims.x / dims.y;
         }
@@ -561,6 +562,7 @@ public class UILayoutEngine {
     private void updateSizing(LayoutElement element) {
         // Post-order traversal (bottom-up)
         for (LayoutElement child : element.children()) {
+            if (child.declaration() != null && child.declaration().floating() != null) continue; // not laid out yet; applyFloatingPosition sizes it
             updateSizing(child);
         }
 
