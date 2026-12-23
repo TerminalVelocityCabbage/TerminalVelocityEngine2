@@ -19,7 +19,7 @@ This engine is in heavy development and there is no release cycle implemented. T
 - [ ] High fidelity sound system with environmental imapacts
 - [x] Utilities for adding ingame translations
 - [ ] Easy to use Profiling Tools
-- [ ] Utilities for Particles
+- [x] Utilities for Particles
 - [ ] Blockbench Model/animations
 - [ ] Collision detection utiltiies
 

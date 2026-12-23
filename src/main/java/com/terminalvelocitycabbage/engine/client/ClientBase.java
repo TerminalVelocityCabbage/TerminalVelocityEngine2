@@ -3,6 +3,7 @@ package com.terminalvelocitycabbage.engine.client;
 import com.github.simplenet.Client;
 import com.terminalvelocitycabbage.engine.MainEntrypoint;
 import com.terminalvelocitycabbage.engine.client.input.InputHandler;
+import com.terminalvelocitycabbage.engine.client.particle.ParticleManager;
 import com.terminalvelocitycabbage.engine.client.renderer.Font;
 import com.terminalvelocitycabbage.engine.client.renderer.RenderGraph;
 import com.terminalvelocitycabbage.engine.client.renderer.materials.TextureCache;
@@ -41,6 +42,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     private final WindowManager windowManager;
     private final Registry<RenderGraph> renderGraphRegistry;
     private final Registry<Font> fontRegistry;
+    private final ParticleManager particleManager;
     private final SoundManager soundManager;
     private final SoundDeviceManager soundDeviceManager;
 
@@ -75,6 +77,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         windowManager = new WindowManager();
         renderGraphRegistry = new Registry<>();
         fontRegistry = new Registry<>();
+        particleManager = new ParticleManager(new Registry<>());
         soundManager = new SoundManager();
         soundDeviceManager = new SoundDeviceManager();
         inputHandler = new InputHandler();
@@ -127,6 +130,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(configureTexturesEvent).now();
         textureCache = new TextureCache(configureTexturesEvent.getTexturesToCompileToAtlas(), configureTexturesEvent.getSingleTextures(),
                 configureTexturesEvent.getTexturesToCompileToArray(), configureTexturesEvent.getTextureArrayConfigs());
+        eventBus.publish(new ParticleEffectRegistrationEvent(particleManager.getEffects())).now();
         eventBus.publish(new RendererRegistrationEvent(renderGraphRegistry)).now();
         eventBus.publish(new FontRegistrationEvent(fontRegistry)).now();
         eventBus.publish(new SceneRegistrationEvent(sceneRegistry, fileSystem, routineRegistry)).now();
@@ -296,6 +300,10 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     public TextureCache getTextureCache() {
         return textureCache;
+    }
+
+    public ParticleManager getParticleManager() {
+        return particleManager;
     }
 
     public SoundManager getSoundManager() {
