@@ -4,6 +4,7 @@ import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 
+import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -59,6 +60,28 @@ public class TextureCache {
     public void cleanupTextureArray(Identifier arrayIdentifier) {
         TextureArray array = generatedTextureArrays.remove(arrayIdentifier);
         if (array != null) array.cleanup();
+    }
+
+    /**
+     * Makes a texture from pixels at runtime, on the render thread, freeing the one the identifier had. Models and shaders
+     * that use the identifier draw the new one from then on
+     * @param texture The identifier to retrieve it by
+     * @param pixels A direct buffer of width * height RGBA pixels, 4 bytes each, top row first
+     */
+    public void setTexture(Identifier texture, int width, int height, ByteBuffer pixels) {
+        var made = new PixelTexture(width, height, pixels);
+        removeTexture(texture);
+        generatedTextures.put(texture, made);
+    }
+
+    /**
+     * Frees a texture made by {@link #setTexture}, on the render thread. One from a file is made again when next asked for
+     * @param texture The identifier it was made with
+     */
+    public void removeTexture(Identifier texture) {
+        if (generatedTextures.get(texture) instanceof Atlas) throw new IllegalArgumentException(texture + " is part of an atlas other textures share");
+        var old = generatedTextures.remove(texture);
+        if (old != null) old.cleanup();
     }
 
     public void generateAtlas(Identifier atlasIdentifier) {
