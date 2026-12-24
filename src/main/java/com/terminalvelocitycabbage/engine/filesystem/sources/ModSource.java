@@ -23,8 +23,21 @@ public class ModSource extends ResourceSource {
     Mod mod;
 
     public ModSource(Mod mod) {
-        super(mod.getEntrypoint().getNamespace());
+        this(mod, mod.getEntrypoint().getNamespace());
+    }
+
+    private ModSource(Mod mod, String namespace) {
+        super(namespace);
         this.mod = mod;
+    }
+
+    @Override
+    public Collection<ResourceSource> getForeignSources() {
+        return mod.getJarFile().stream()
+                .map(entry -> entry.getName().split("/"))
+                .filter(path -> path.length > 2 && path[0].equals("assets") && !path[1].equals(namespace))
+                .map(path -> path[1]).distinct().sorted()
+                .<ResourceSource>map(foreign -> new ModSource(mod, foreign)).toList();
     }
 
     /**
@@ -35,7 +48,7 @@ public class ModSource extends ResourceSource {
     @Override
     public Resource getResource(String name, ResourceCategory resourceCategory) {
 
-        String compiledPath = resourceCategory.getAssetsPath(mod.getEntrypoint().getNamespace()) + "/" + name;
+        String compiledPath = resourceCategory.getAssetsPath(namespace) + "/" + name;
         JarFile jarFile = mod.getJarFile();
         JarEntry entry = jarFile.getJarEntry(compiledPath);
 

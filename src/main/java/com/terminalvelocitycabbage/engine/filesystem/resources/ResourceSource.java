@@ -4,6 +4,7 @@ import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.engine.registry.Registry;
 
 import java.util.Collection;
+import java.util.List;
 
 /**
  * Defines a set of resource roots for an entrypoint or asset pack. This is the literal set of resource locations as
@@ -20,6 +21,21 @@ public abstract class ResourceSource {
     public ResourceSource(String namespace) {
         this.namespace = namespace;
         this.resourceRootRegistry = new Registry<>(null);
+    }
+
+    /**
+     * @return The namespace of the resources in this source
+     */
+    public String getNamespace() {
+        return namespace;
+    }
+
+    /**
+     * @return Sources for what this one holds for namespaces other than its own, one for each. An {@link OverrideRule}
+     * decides what comes of it
+     */
+    public Collection<ResourceSource> getForeignSources() {
+        return List.of();
     }
 
     /**

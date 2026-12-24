@@ -1,6 +1,7 @@
 package com.terminalvelocitycabbage.engine.filesystem;
 
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.filesystem.resources.OverrideRule;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceLocation;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceSource;
@@ -26,6 +27,7 @@ import java.util.*;
  *   the same mod namespace.
  * - ResourceRoots which are stored on the ResourceSource that define that sub-roots for a type of resource in the
  *   source, like models, textures, etc.
+ * - An OverrideRule for each category whose files other namespaces' sources may add to or replace, as none may otherwise.
  */
 public class GameFileSystem {
 
@@ -33,12 +35,16 @@ public class GameFileSystem {
     final Registry<ResourceLocation> resourceLocationRegistry;
     final Registry<ResourceCategory> resourceCategoryRegistry;
     final Map<ResourceCategory, Map<Identifier, Resource>> fileSystemContents;
+    final Map<ResourceCategory, OverrideRule> overrideRules;
+    final Map<Identifier, Map<Identifier, Resource>> copies; //Resources that were added to, by the source of each copy
 
     public GameFileSystem() {
         this.sourceRegistry = new Registry<>();
         this.resourceLocationRegistry = new Registry<>();
         this.resourceCategoryRegistry = new Registry<>();
         this.fileSystemContents = new HashMap<>();
+        this.overrideRules = new HashMap<>();
+        this.copies = new HashMap<>();
     }
 
     /**
@@ -48,9 +54,22 @@ public class GameFileSystem {
      * @param fileName The file name that this resource can be found as
      */
     public RegistryPair<ResourceLocation> registerResource(Identifier sourceIdentifier, ResourceCategory resourceCategory, String fileName) {
-        String nameWithoutExtension = fileName.split("\\.")[0];
-        Identifier resourceIdentifier = new Identifier(sourceIdentifier.namespace(), resourceCategory.name(), nameWithoutExtension);
+        Identifier resourceIdentifier = identifierOf(sourceIdentifier.namespace(), resourceCategory, fileName);
         return resourceLocationRegistry.getAndRegister(resourceIdentifier, new ResourceLocation(sourceIdentifier, resourceCategory, resourceIdentifier, fileName));
+    }
+
+    private static Identifier identifierOf(String namespace, ResourceCategory resourceCategory, String fileName) {
+        return resourceCategory.identifierOf(namespace, fileName.split("\\.")[0]);
+    }
+
+    /**
+     * Sets what sources may do with a type of resource in namespaces other than their own, before this file system is
+     * initialized
+     * @param resourceCategory The type of resource
+     * @param rule What they may do, {@link OverrideRule#DENY} unless set
+     */
+    public void setOverrideRule(ResourceCategory resourceCategory, OverrideRule rule) {
+        overrideRules.put(resourceCategory, rule);
     }
 
     /**
@@ -100,7 +119,38 @@ public class GameFileSystem {
             fileSystemContents.get(resourceLocation.type()).put(resourceLocation.resourceIdentifier(), resource);
         }
 
+        //Last, so that the order sources are registered in doesn't decide who owns a resource
+        sourceRegistry.getRegistryContents().forEach((sourceIdentifier, source) -> source.getForeignSources().forEach(foreign -> addForeign(sourceIdentifier, foreign)));
+
         listResources();
+    }
+
+    //Does with a source's resources for another namespace what the rule of each type says
+    private void addForeign(Identifier sourceIdentifier, ResourceSource foreign) {
+        String namespace = foreign.getNamespace();
+        if (sourceRegistry.getIdentifiersWithNamespace(namespace).isEmpty()) {
+            Log.info(sourceIdentifier + " has resources for " + namespace + ", which isn't installed");
+            return;
+        }
+        for (ResourceCategory category : resourceCategoryRegistry.getRegistryContents().values()) {
+            OverrideRule rule = overrideRules.getOrDefault(category, OverrideRule.DENY);
+            Map<Identifier, Resource> contents = fileSystemContents.get(category);
+            for (String fileName : foreign.enumerateResources(category)) {
+                if (rule == OverrideRule.DENY) {
+                    Log.warn(sourceIdentifier + " can't change " + category.getAssetsPath(namespace) + "/" + fileName + ", as only " + namespace + " may have " + category.name() + " files there. It is ignored");
+                    continue;
+                }
+                Identifier identifier = identifierOf(namespace, category, fileName);
+                Resource resource = foreign.getResource(fileName, category);
+                if (rule == OverrideRule.REPLACE) {
+                    contents.put(identifier, resource);
+                    copies.put(identifier, Map.of(sourceIdentifier, resource));
+                    continue;
+                }
+                copies.computeIfAbsent(identifier, _ -> new LinkedHashMap<>(getCopies(category, identifier))).put(sourceIdentifier, resource);
+                contents.putIfAbsent(identifier, resource);
+            }
+        }
     }
 
     /**
@@ -124,6 +174,19 @@ public class GameFileSystem {
      */
     public Resource getResource(ResourceCategory resourceCategory, Identifier identifier) {
         return fileSystemContents.get(resourceCategory).get(identifier);
+    }
+
+    /**
+     * @param resourceCategory The type of resource you are retrieving
+     * @param identifier An identifier which identifies the resource
+     * @return Every copy kept of a resource by the identifier of its source, the one of the namespace's own first.
+     * There is only more than one if the type's rule is {@link OverrideRule#MERGE}
+     */
+    public Map<Identifier, Resource> getCopies(ResourceCategory resourceCategory, Identifier identifier) {
+        if (copies.containsKey(identifier)) return Collections.unmodifiableMap(copies.get(identifier));
+        Resource resource = getResource(resourceCategory, identifier);
+        if (resource == null) return Map.of();
+        return Map.of(resourceLocationRegistry.get(identifier).resourceSourceIdentifier(), resource);
     }
 
     /**
