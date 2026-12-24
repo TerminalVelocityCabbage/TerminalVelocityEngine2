@@ -56,7 +56,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     protected TextureCache textureCache;
 
     //Networking stuff
-    private final Client client;
+    private volatile Client client; //the current connection's, replaced by each connect
 
     //Input stuff
     private final InputHandler inputHandler;
@@ -112,9 +112,6 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     @Override
     public void init() {
-        client.onConnect(this::onConnect);
-        client.preDisconnect(this::onPreDisconnect);
-        client.postDisconnect(this::onDisconnected);
         eventBus.publish(new ResourceCategoryRegistrationEvent(fileSystem.getResourceCategoryRegistry())).now();
         eventBus.publish(new ResourceSourceRegistrationEvent(fileSystem.getSourceRegistry(), getInstance())).now();
         animationControllerManager.init(eventBus);
@@ -146,7 +143,15 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         windowManager.init();
     }
 
+    /**
+     * Connects to a server, blocking until it answers or 30 seconds pass. Can be called again once disconnected
+     */
     public void connect(String address, int port) {
+        //A socket client can't be used again once it closed, which it also does when it fails to connect
+        client = new Client();
+        client.onConnect(this::onConnect);
+        client.preDisconnect(this::onPreDisconnect);
+        client.postDisconnect(this::onDisconnected);
         client.connect(address, port);
     }
 
@@ -155,6 +160,8 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     }
 
     public void onConnect() {
+
+        var client = this.client; //the callbacks below belong to this connection, not one made later
 
         //create a packet decoder callback, this automatically decodes incoming SerializablePackets and executes them.
         client.readIntAlways(opcode -> {

@@ -47,16 +47,15 @@ public class PacketRegistry implements Serializable {
     }
 
     /**
-     * Syncs this packet registry to the one provided, to be used when a client joins a server and needs its packet opcodes synced
+     * Syncs this packet registry to the one provided, to be used when a client joins a server and needs its packet opcodes synced.
+     * Replaces those of the server it was synced to before
      * @param packetRegistry the packet registry received by the server to set this client's packet registry to.
      */
     public void sync(PacketRegistry packetRegistry) {
         //Only the server's own registry is off limits: a client may share its JVM with a server (an integrated one)
         if (ServerBase.getInstance() != null && ServerBase.getInstance().getPacketRegistry() == this) Log.crash("Not allowed to call sync on server packet registry", new RuntimeException("Illegal call to PacketRegistry#sync() on Server packet registry"));
-        if (packetTypes.size() > 1) Log.crash("Can't sync an already populated packet registry", new RuntimeException("Tried to call sync on packet registry with packets already synced"));
-        packetRegistry.packetTypes.forEach((aClass, integer) -> {
-            if (!aClass.equals(SyncPacketRegistryPacket.class)) registerPacket(aClass);
-        });
+        packetTypes.clear();
+        packetTypes.putAll(packetRegistry.packetTypes);
         lock();
     }
 
