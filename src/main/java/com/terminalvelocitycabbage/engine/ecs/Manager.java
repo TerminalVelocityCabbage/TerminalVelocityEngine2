@@ -110,7 +110,7 @@ public class Manager {
      * @param <T> The type of the component, must extend {@link Component}
      */
     public <T extends Component> void registerComponent(Class<T> componentType, int initialPoolSize) {
-        String stringId = componentType.getSimpleName().toLowerCase().replace("component", "");
+        String stringId = componentType.getSimpleName().toLowerCase(Locale.ROOT).replace("component", "");
         componentNameToClassMap.put(stringId, componentType);
         componentPool.getPool(componentType, true, initialPoolSize);
         activeComponents.put(componentType, ConcurrentHashMap.newKeySet());
@@ -451,7 +451,7 @@ public class Manager {
             T system = ClassUtils.createInstance(systemClass);
             systems.put(systemClass, system);
 
-            String stringId = systemClass.getSimpleName().toLowerCase().replace("system", "");
+            String stringId = systemClass.getSimpleName().toLowerCase(Locale.ROOT).replace("system", "");
             systemNameToClassMap.put(stringId, systemClass);
 
             return system;

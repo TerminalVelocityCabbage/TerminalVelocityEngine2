@@ -6,13 +6,11 @@ import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
-import com.terminalvelocitycabbage.engine.networking.SerializablePacket;
 import com.terminalvelocitycabbage.engine.networking.Side;
 import com.terminalvelocitycabbage.templates.events.*;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.ObjectInputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.concurrent.locks.LockSupport;
 
 public abstract class ServerBase extends MainEntrypoint implements NetworkedSide {
@@ -42,19 +40,32 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
     }
 
     /**
-     * Starts this server program
+     * Starts this server program. If its loop throws, the server is still destroyed first, so it can save what it holds
      */
     public void start() {
         registerEventListeners(eventBus);
         ModLoader.loadAndRegisterMods(this, Side.SERVER, modRegistry);
         eventBus.publish(new PacketRegistryEvent(getPacketRegistry())).now();
+        getPacketRegistry().lock();
         eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.PRE_INIT, server)).now();
         getInstance().init();
         eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.INIT, server)).now();
-        getInstance().run();
-        eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.STOPPING, server)).now();
-        getInstance().destroy();
+        try {
+            getInstance().run();
+        } catch (RuntimeException | Error e) {
+            Log.error("The server stopped because of an error", stackTrace(e));
+            throw e;
+        } finally {
+            eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.STOPPING, server)).now();
+            getInstance().destroy();
+        }
         eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.STOPPED, server)).now();
+    }
+
+    private static String stackTrace(Throwable throwable) {
+        var trace = new StringWriter();
+        throwable.printStackTrace(new PrintWriter(trace));
+        return trace.toString();
     }
 
     @Override
@@ -64,21 +75,7 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
 
         server = new Server();
 
-        server.onConnect(client -> {
-            //Read packets and dispatch events based on opcode
-            client.readIntAlways(opcode -> {
-                client.readInt(bytesSize -> {
-                    client.readBytes(bytesSize, bytes -> {
-                        try (ByteArrayInputStream bis = new ByteArrayInputStream(bytes); ObjectInputStream ois = new ObjectInputStream(bis)) {
-                            SerializablePacket received = (SerializablePacket) ois.readObject();
-                            received.interpretReceivedByServer(server, client);
-                        } catch (IOException | ClassNotFoundException e) {
-                            throw new RuntimeException(e);
-                        }
-                    });
-                });
-            });
-        });
+        server.onConnect(client -> getPacketRegistry().listen(client, Side.SERVER, getMaxPacketBytes(), packet -> packet.interpretReceivedByServer(server, client)));
 
         //The side-agnostic registrations, in ClientBase's order, so common game code registers the same way on both sides
         eventBus.publish(new ResourceCategoryRegistrationEvent(fileSystem.getResourceCategoryRegistry())).now();
@@ -101,9 +98,6 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
      * initializes the game loop
      */
     private void run() {
-
-        //There should be no more packets registered to this packet registry after the game has been initialized
-        getPacketRegistry().lock();
 
         //Establish connection
         eventBus.publish(new ServerLifecycleEvent(ServerLifecycleEvent.PRE_BIND, server)).now();
@@ -142,6 +136,13 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         if (bound) server.close();
         modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().destroy());
         super.destroy(); //shuts the scheduler's pools down, so their threads don't keep the JVM alive
+    }
+
+    /**
+     * @return the most bytes a packet from a client may take. One that sends more is disconnected
+     */
+    protected int getMaxPacketBytes() {
+        return 1 << 16;
     }
 
     /**

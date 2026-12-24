@@ -6,18 +6,21 @@ import com.electronwill.nightconfig.toml.TomlFormat;
 import com.github.zafarkhaja.semver.Version;
 import com.terminalvelocitycabbage.engine.MainEntrypoint;
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.engine.filesystem.resources.types.JarResource;
 import com.terminalvelocitycabbage.engine.networking.Side;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.registry.Registry;
-import com.terminalvelocitycabbage.engine.util.ClassUtils;
 import com.terminalvelocitycabbage.engine.util.Toggle;
 import com.terminalvelocitycabbage.engine.util.touples.Pair;
+import com.terminalvelocitycabbage.tvevents.EventBus;
 
-import javax.management.ReflectionException;
-import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Field;
+import java.io.UncheckedIOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -31,54 +34,73 @@ public class ModLoader {
     //TODO replace this with a more clever way to detect circular dependencies larger than direct circ deps.
     public static final int MAX_SORT_ITERATIONS = 10000;
 
-    public static void loadAndRegisterMods(MainEntrypoint mainEntrypoint, Side side, Registry<Mod> modRegistry) {
+    //A mod's jar and what its mod-info.toml says
+    record ModJar(JarFile file, ModInfo info) {}
 
-        Path modsDir = Paths.get("mods");
-        File modsRoot = new File(modsDir.toUri());
+    //What is in the mods folder, and the classes of all of it. Found once, so a client and the server it runs in the same process
+    //load the same mods, share their classes, and one mod can use another's
+    private static List<ModJar> found;
+    private static ClassLoader classes;
 
-        //Create the mods folder if it doesn't exist
-        if (!modsRoot.exists()) {
-            modsRoot.mkdirs();
+    public static synchronized void loadAndRegisterMods(MainEntrypoint mainEntrypoint, Side side, Registry<Mod> modRegistry) {
+        if (found == null) {
+            found = findMods(Paths.get("mods"));
+            classes = classesOf(found);
         }
+        loadAndRegisterMods(found, classes, mainEntrypoint.getEventBus(), mainEntrypoint.getFileSystem(), side, modRegistry);
+    }
+
+    static List<ModJar> findMods(Path modsDir) {
+        try {
+            //Create the mods folder if it doesn't exist
+            Files.createDirectories(modsDir);
+            List<ModJar> jars = new ArrayList<>();
+            try (var files = Files.list(modsDir)) {
+                //If a file is not a jar mod skip it
+                for (Path file : files.filter(file -> file.toString().endsWith(".jar")).sorted().toList()) {
+                    JarFile jarFile = new JarFile(file.toFile());
+                    //Get the information needed about this mod from it's mod-info.toml file
+                    Config config = TomlFormat.instance().createParser().parse(getModInfoToml(jarFile));
+                    jars.add(new ModJar(jarFile, new ObjectConverter().toObject(config, ModInfo::new)));
+                }
+            }
+            return jars;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    //Never closed, as classes load when they are first used
+    static URLClassLoader classesOf(List<ModJar> jars) {
+        return new URLClassLoader(jars.stream().map(jar -> {
+            try {
+                return Path.of(jar.file().getName()).toUri().toURL();
+            } catch (MalformedURLException e) {
+                throw new UncheckedIOException(e);
+            }
+        }).toArray(URL[]::new), ModLoader.class.getClassLoader());
+    }
+
+    static void loadAndRegisterMods(List<ModJar> jars, ClassLoader classes, EventBus eventBus, GameFileSystem fileSystem, Side side, Registry<Mod> modRegistry) {
 
         //The list of mods found in this mods folder (not ordered by dependency yet)
         Map<String, Mod> unsortedMods = new HashMap<>();
 
-        for (File file : modsRoot.listFiles()) {
+        for (ModJar jar : jars) {
 
-            //If this file is not a jar mod skip it
-            if (!file.getName().endsWith(".jar")) continue;
-            //Get a jarFile from this file
-            JarFile jarFile;
-            try {
-                jarFile = new JarFile(file);
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-
-            //Get the information needed about this mod from it's mod-info.toml file
-            Config config = TomlFormat.instance().createParser().parse(getModInfoToml(jarFile));
-            ModInfo modInfo = new ObjectConverter().toObject(config, ModInfo::new);
-
-            //The entrypoints for this mod
-            ModEntrypoint entrypoint = getEntrypointFromFile(file, side);
-
-            if (entrypoint == null) {
-                Log.error("Could not find any annotated entrypoint class for " + file.getName());
-                continue;
-            }
+            //The entrypoint for this side, if this mod does anything on it
+            ModEntrypoint entrypoint = createEntrypoint(jar, classes, side);
+            if (entrypoint == null) continue;
 
             //Create a new Mod instance from this information
-            Mod mod = new Mod(entrypoint, jarFile, modInfo, mainEntrypoint.getEventBus());
-
-            //Set the private fields of this mod's entrypoint to this mod with reflection
-            setModEntrypointMod(mod.getEntrypoint(), mod);
+            Mod mod = new Mod(entrypoint, jar.file(), jar.info(), eventBus, fileSystem);
+            entrypoint.mod = mod;
 
             //Two mods with one namespace would overwrite each other's content, and renaming either would break worlds saved with it
             Mod duplicate = unsortedMods.put(mod.getModInfo().getNamespace(), mod);
             if (duplicate != null) {
                 Log.crash("Duplicate mod namespace", new RuntimeException("Two mods use the namespace '" + mod.getModInfo().getNamespace()
-                        + "': " + duplicate.getJarFile().getName() + " and " + jarFile.getName() + ". Remove one of them."));
+                        + "': " + duplicate.getJarFile().getName() + " and " + jar.file().getName() + ". Remove one of them."));
             }
         }
 
@@ -105,49 +127,17 @@ public class ModLoader {
         //Register the mods to the mod registry
         sortedMods.forEach(mod -> modRegistry.getAndRegister(new Identifier(mod.getModInfo().getNamespace(), "mod", mod.getModInfo().getNamespace()), mod));
 
-        //Set all mods dependencies field with reflection
-        sortedMods.forEach(mod -> setModDependencies(modRegistry, mod, mod.getEntrypoint(), unsortedMods));
+        //Give each mod's entrypoint the mods it depends on that are there
+        sortedMods.forEach(mod -> {
+            Map<String, Mod> dependencies = new HashMap<>();
+            for (var dependency : mod.getModInfo().getAllDependencies()) {
+                if (unsortedMods.containsKey(dependency.getValue0())) dependencies.put(dependency.getValue0(), unsortedMods.get(dependency.getValue0()));
+            }
+            mod.getEntrypoint().dependencies = dependencies;
+        });
 
         //Register event listeners for each mod
-        sortedMods.forEach(mod -> mod.getEntrypoint().registerEventListeners(mainEntrypoint.getEventBus()));
-    }
-
-    /**
-     * This method gets a mod entrypoint and sets their dependencies list with reflection
-     * @param modRegistry The mod registry that contains this mod
-     * @param mod The mod whose dependencies we are looking for
-     * @param entrypoint The entrypoint that will store this resulting list of dependencies
-     * @param mods The list of mods to pull the list of dependencies from
-     */
-    private static void setModDependencies(Registry<Mod> modRegistry, Mod mod, ModEntrypoint entrypoint, Map<String, Mod> mods) {
-        Map<String, Mod> dependencies = new HashMap<>();
-        //Get and store all mod instances from registered mods that this mod depends on
-        modRegistry.get(new Identifier(mod.getModInfo().getNamespace(), "mod", mod.getModInfo().getNamespace())).getModInfo().getAllDependencies().forEach(modDependency -> {
-            if (mods.containsKey(modDependency.getValue0())) dependencies.put(modDependency.getValue0(), mods.get(modDependency.getValue0()));
-        });
-        //Store that list of mods in the dependencies field on this entrypoint
-        try {
-            Field modField = entrypoint.getClass().getSuperclass().getDeclaredField("dependencies");
-            modField.setAccessible(true);
-            modField.set(entrypoint, dependencies);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    /**
-     * This method sets the field for this mod on this entrypoint to itself
-     * @param entrypoint The entrypoint who contains the mod field
-     * @param mod The mod value to set this field to
-     */
-    private static void setModEntrypointMod(ModEntrypoint entrypoint, Mod mod) {
-        try {
-            Field modField = entrypoint.getClass().getSuperclass().getDeclaredField("mod");
-            modField.setAccessible(true);
-            modField.set(entrypoint, mod);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            throw new RuntimeException(e);
-        }
+        sortedMods.forEach(mod -> mod.getEntrypoint().registerEventListeners(eventBus));
     }
 
     /**
@@ -262,28 +252,33 @@ public class ModLoader {
         return null;
     }
 
-    private static ModEntrypoint getEntrypointFromFile(File file, Side side) {
-        try {
-            //Get classes from this mod
-            var classes = ClassUtils.getClassesFromJarFile(file);
-
-            //Loop through all classes to find the client or server entrypoint
-            for (Class<?> clazz : classes) {
-
-                //Found mod entrypoint
-                boolean client = clazz.isAnnotationPresent(ModClientEntrypoint.class);
-                boolean server = clazz.isAnnotationPresent(ModServerEntrypoint.class);
-
-                //If the current side and annotation side doesn't match, don't register this class
-                if (!client && side == Side.CLIENT || !server && side == Side.SERVER) continue;
-
-                //If they do match, this is the current entrypoint
-                return (ModEntrypoint) ClassUtils.createInstance(clazz);
-            }
-        } catch (ReflectionException | IOException | ClassNotFoundException e) {
-            throw new RuntimeException(e);
+    //Null for a mod that is only for the other side
+    private static ModEntrypoint createEntrypoint(ModJar jar, ClassLoader classes, Side side) {
+        String name = jar.info().getEntrypoint(side);
+        if (name == null) {
+            if (jar.info().getEntrypoint(side == Side.CLIENT ? Side.SERVER : Side.CLIENT) == null) crash(jar, "names no entrypoint. Add these lines, for one or both"
+                    + " sides, to its mod-info.toml:\n[entrypoints]\nclient = \"com.example.MyMod\"\nserver = \"com.example.MyMod\"", null);
+            return null;
         }
-
+        String mistake = null;
+        Throwable cause = null;
+        try {
+            var type = Class.forName(name, true, classes);
+            if (ModEntrypoint.class.isAssignableFrom(type)) return (ModEntrypoint) type.getDeclaredConstructor().newInstance();
+            mistake = "names " + name + " as an entrypoint, which has to extend ModEntrypoint";
+        } catch (ClassNotFoundException e) {
+            mistake = "names the entrypoint " + name + ", but has no such class. Check the package and spelling in its mod-info.toml";
+        } catch (NoSuchMethodException e) {
+            mistake = "names the entrypoint " + name + ", which needs a constructor without parameters";
+        } catch (ReflectiveOperationException | LinkageError e) {
+            mistake = "couldn't start its entrypoint " + name + " on the " + side + ". Does it use classes that only the other side has?";
+            cause = e;
+        }
+        crash(jar, mistake, cause);
         return null;
+    }
+
+    private static void crash(ModJar jar, String mistake, Throwable cause) {
+        Log.crash("Can't load a mod", new RuntimeException("The mod " + Path.of(jar.file().getName()).getFileName() + " " + mistake, cause));
     }
 }

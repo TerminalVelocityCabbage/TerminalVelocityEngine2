@@ -3,6 +3,8 @@ package com.terminalvelocitycabbage.engine.client.ui;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Color;
 
+import java.util.Locale;
+
 public class UI {
 
     public static String grow() {
@@ -226,11 +228,11 @@ public class UI {
     }
 
     public static String alignX(HorizontalAlignment alignment) {
-        return "alignx-[" + alignment.name().toLowerCase() + "]";
+        return "alignx-[" + alignment.name().toLowerCase(Locale.ROOT) + "]";
     }
 
     public static String alignY(VerticalAlignment alignment) {
-        return "aligny-[" + alignment.name().toLowerCase() + "]";
+        return "aligny-[" + alignment.name().toLowerCase(Locale.ROOT) + "]";
     }
 
     public static String layout(LayoutDirection direction) {
@@ -258,7 +260,7 @@ public class UI {
     }
     
     public static String attachTo(FloatingAttachPointType element, FloatingAttachPointType to) {
-        return "attach-[" + element.name().toLowerCase() + "] to-[" + to.name().toLowerCase() + "]";
+        return "attach-[" + element.name().toLowerCase(Locale.ROOT) + "] to-[" + to.name().toLowerCase(Locale.ROOT) + "]";
     }
     
     public static String floatOffsetX(int value, UIUnit unit) {
@@ -346,11 +348,11 @@ public class UI {
     }
     
     public static String textWrap(TextWrapMode mode) {
-        return "text-wrap-[" + mode.name().toLowerCase() + "]";
+        return "text-wrap-[" + mode.name().toLowerCase(Locale.ROOT) + "]";
     }
     
     public static String textAlignment(TextAlignment alignment) {
-        return "text-align-[" + alignment.name().toLowerCase() + "]";
+        return "text-align-[" + alignment.name().toLowerCase(Locale.ROOT) + "]";
     }
     
     public enum UIUnit {
@@ -377,7 +379,7 @@ public class UI {
         BOTTOM_RIGHT;
 
         public static FloatingAttachPointType fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "top" -> TOP;
                 case "bottom" -> BOTTOM;
                 case "left" -> LEFT;
@@ -403,7 +405,7 @@ public class UI {
         ATTACHED_PARENT;
 
         public static FloatingClipToElement fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "clip-to-parent" -> ATTACHED_PARENT;
                 default -> NONE;
             };
@@ -416,7 +418,7 @@ public class UI {
         CENTER;
 
         public static HorizontalAlignment fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "right" -> RIGHT;
                 case "center" -> CENTER;
                 default -> LEFT;
@@ -430,7 +432,7 @@ public class UI {
         CENTER;
 
         public static VerticalAlignment fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "bottom" -> BOTTOM;
                 case "center" -> CENTER;
                 default -> TOP;
@@ -451,7 +453,7 @@ public class UI {
         }
 
         public static LayoutDirection fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "rtl", "right-to-left" -> RIGHT_TO_LEFT;
                 case "ttb", "top-to-bottom" -> TOP_TO_BOTTOM;
                 case "btt", "bottom-to-top" -> BOTTOM_TO_TOP;
@@ -469,7 +471,7 @@ public class UI {
         PASSTHROUGH;
 
         public static PointerCaptureMode fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "pointer-passthrough" -> PASSTHROUGH;
                 default -> CAPTURE;
             };
@@ -489,7 +491,7 @@ public class UI {
         RIGHT;
 
         public static TextAlignment fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "text-center" -> CENTER;
                 case "text-right" -> RIGHT;
                 default -> LEFT;
@@ -503,7 +505,7 @@ public class UI {
         NONE;
 
         public static TextWrapMode fromProp(String prop) {
-            return switch (prop.toLowerCase()) {
+            return switch (prop.toLowerCase(Locale.ROOT)) {
                 case "text-wrap-words" -> WORDS;
                 case "text-wrap-newlines" -> NEWLINES;
                 default -> NONE;

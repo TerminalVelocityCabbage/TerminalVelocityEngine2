@@ -1,8 +1,10 @@
 package com.terminalvelocitycabbage.engine.command;
 
+import com.terminalvelocitycabbage.engine.registry.Identifier;
+import com.terminalvelocitycabbage.engine.registry.Registry;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +49,22 @@ class CommandDispatcherTest {
         dispatcher.execute("/time ADD 2 nether", replies::add);
         assertEquals(List.of("set 5 overworld", "alice -> bob", "bob -> 3.0", "add 2 nether"), ran);
         assertTrue(replies.isEmpty());
+    }
+
+    @Test
+    void tellsApartContentOfTheSameName() {
+        var animals = new Registry<String>();
+        dispatcher.register(Command.builder("spawn").argument(Arg.registered("animal", () -> animals, animal -> !animal.equals("rock")))
+                .executor(ctx -> ran.add(ctx.get("animal", String.class))).build());
+        // after the command, as content may be
+        animals.register(new Identifier("game", "entity", "bear"), "a bear");
+        animals.register(new Identifier("game", "entity", "deer"), "a deer");
+        animals.register(new Identifier("game", "entity", "rock"), "rock");
+        animals.register(new Identifier("mod", "entity", "bear"), "another bear");
+        assertEquals(List.of("deer", "game:bear", "mod:bear"), dispatcher.suggest("/spawn ").stream().sorted().toList());
+        for (var typed : List.of("deer", "game:deer", "game:bear", "MOD:Bear", "bear", "rock")) dispatcher.execute("/spawn " + typed, replies::add);
+        assertEquals(List.of("a deer", "a deer", "a bear", "another bear"), ran);
+        assertTrue(replies.contains("Invalid animal: bear (one of deer, game:bear, mod:bear)"));
     }
 
     @Test

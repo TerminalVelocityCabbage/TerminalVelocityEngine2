@@ -5,13 +5,16 @@ package com.terminalvelocitycabbage.engine.util;
  */
 public class TickManager {
 
-    private final float nanosPerTick;
-    private float compoundTime;
-    private short ticks;
+    //The most time to catch up on: a program that was suspended (a computer that slept) skips the rest instead of running it all at once
+    private static final double MAX_BEHIND_NANOS = 1_000_000_000;
+
+    private final double nanosPerTick;
+    private double compoundTime;
+    private int ticks;
     private long lastUpdateTime;
 
     public TickManager(float ticksPerSecond) {
-        this.nanosPerTick = 1000000000f / ticksPerSecond; //1000000000 nanoseconds in a second
+        this.nanosPerTick = 1000000000d / ticksPerSecond; //1000000000 nanoseconds in a second
         this.compoundTime = 0;
         this.lastUpdateTime = System.nanoTime();
     }
@@ -20,8 +23,15 @@ public class TickManager {
      * adjusts the compound time of this tick manager based on the time since the last tick
      */
     public void update() {
-        this.compoundTime += (System.nanoTime() - lastUpdateTime);
-        lastUpdateTime = System.nanoTime();
+        advance(System.nanoTime());
+    }
+
+    /**
+     * {@link #update()} at a given time, for tests
+     */
+    void advance(long now) {
+        this.compoundTime = Math.min(this.compoundTime + (now - lastUpdateTime), Math.max(MAX_BEHIND_NANOS, this.nanosPerTick));
+        lastUpdateTime = now;
         while (this.compoundTime >= this.nanosPerTick) {
             this.ticks++;
             this.compoundTime -= this.nanosPerTick;

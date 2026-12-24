@@ -3,6 +3,7 @@ package com.terminalvelocitycabbage.engine.util;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Ranks strings by how well they match what someone has typed so far, for suggestions
@@ -15,8 +16,8 @@ public final class FuzzySearch {
     // How well the query's characters appear in order, ignoring case, in the candidate, or -1 when they don't. A match at the
     // start of the candidate or of a word, and unbroken runs of characters, score higher
     public static int score(String query, String candidate) {
-        var q = query.toLowerCase();
-        var c = candidate.toLowerCase();
+        var q = query.toLowerCase(Locale.ROOT);
+        var c = candidate.toLowerCase(Locale.ROOT);
         int score = 0, from = 0, last = -2;
         for (int i = 0; i < q.length(); i++) {
             int at = c.indexOf(q.charAt(i), from);

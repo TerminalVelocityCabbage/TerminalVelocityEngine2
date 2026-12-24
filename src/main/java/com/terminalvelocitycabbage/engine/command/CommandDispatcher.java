@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -29,7 +30,7 @@ public class CommandDispatcher {
 
     public void register(Command command) {
         for (var name : command.names()) {
-            if (commands.putIfAbsent(name.toLowerCase(), command) != null) throw new IllegalArgumentException("A command named " + name + " is already registered");
+            if (commands.putIfAbsent(name.toLowerCase(Locale.ROOT), command) != null) throw new IllegalArgumentException("A command named " + name + " is already registered");
         }
     }
 
@@ -42,7 +43,7 @@ public class CommandDispatcher {
     public void execute(String line, CommandSource source) {
         var tokens = words(line);
         if (tokens.isEmpty()) return;
-        var command = commands.get(tokens.getFirst().toLowerCase());
+        var command = commands.get(tokens.getFirst().toLowerCase(Locale.ROOT));
         if (command == null) {
             source.reply("Unknown command: " + tokens.getFirst());
             return;
@@ -78,7 +79,7 @@ public class CommandDispatcher {
         var tokens = new ArrayList<>(List.of(line.stripLeading().replaceFirst("^/", "").split("\\s+", -1)));
         var partial = tokens.removeLast();
         if (tokens.isEmpty()) return FuzzySearch.rank(partial, commands.keySet());
-        var command = commands.get(tokens.getFirst().toLowerCase());
+        var command = commands.get(tokens.getFirst().toLowerCase(Locale.ROOT));
         if (command == null) return List.of();
         var typed = tokens.subList(1, tokens.size());
         var suggestions = new LinkedHashSet<String>();
@@ -110,7 +111,7 @@ public class CommandDispatcher {
             return getCommands().stream().sorted(Comparator.comparing(Command::name))
                     .map(command -> "/" + String.join(" /", command.names()) + describe(command.description())).toList();
         }
-        var command = commands.get(tokens.getFirst().toLowerCase());
+        var command = commands.get(tokens.getFirst().toLowerCase(Locale.ROOT));
         if (command == null) return List.of("Unknown command: " + tokens.getFirst());
         var typed = tokens.subList(1, tokens.size());
         var lines = new ArrayList<String>();

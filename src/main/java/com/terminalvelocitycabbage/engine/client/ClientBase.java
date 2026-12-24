@@ -19,7 +19,7 @@ import com.terminalvelocitycabbage.engine.client.ui.UIInput;
 import com.terminalvelocitycabbage.engine.client.window.InputCallbackListener;
 import com.terminalvelocitycabbage.engine.client.window.WindowManager;
 import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
-import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
+import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
 import com.terminalvelocitycabbage.engine.networking.SerializablePacket;
@@ -29,9 +29,7 @@ import com.terminalvelocitycabbage.engine.registry.Registry;
 import com.terminalvelocitycabbage.engine.util.TickManager;
 import com.terminalvelocitycabbage.templates.events.*;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.ObjectInputStream;
+import java.util.List;
 
 public abstract class ClientBase extends MainEntrypoint implements NetworkedSide {
 
@@ -105,6 +103,8 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     public void start() {
         registerEventListeners(eventBus);
         ModLoader.loadAndRegisterMods(this, Side.CLIENT, modRegistry);
+        eventBus.publish(new PacketRegistryEvent(getPacketRegistry())).now();
+        getPacketRegistry().lock();
         init();
         run();
         destroy();
@@ -164,25 +164,25 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         var client = this.client; //the callbacks below belong to this connection, not one made later
 
         //create a packet decoder callback, this automatically decodes incoming SerializablePackets and executes them.
-        client.readIntAlways(opcode -> {
-            client.readInt(sizeOfPacketInBytes -> {
-                client.readBytes(sizeOfPacketInBytes, packetInBytes -> {
-                    try (ByteArrayInputStream bis = new ByteArrayInputStream(packetInBytes); ObjectInputStream ois = new ObjectInputStream(bis)) {
-                        SerializablePacket packet = (SerializablePacket) ois.readObject();
-                        packet.interpretReceivedByClient(client);
-                    } catch (IOException | ClassNotFoundException e) {
-                        throw new RuntimeException(e);
-                    }
-                });
-            });
-        });
+        getPacketRegistry().listen(client, Side.CLIENT, getMaxPacketBytes(), packet -> packet.interpretReceivedByClient(client));
 
         //Send a packet to the server requesting the Packet Registry opcodes
-        sendPacket(new SyncPacketRegistryPacket(), SyncPacketRegistryPacket.class);
+        sendPacket(new SyncPacketRegistryPacket(List.of()));
     }
 
-    public void sendPacket(SerializablePacket packet, Class<? extends SerializablePacket> packetClass) {
-        packet.pack(instance, packetClass).queueAndFlush(client);
+    /**
+     * Sends a packet to the server, unless it doesn't know that kind, as when it lacks the mod it is from
+     */
+    public void sendPacket(SerializablePacket packet) {
+        if (getPacketRegistry().canSend(packet.getClass())) getPacketRegistry().pack(packet).queueAndFlush(client);
+        else Log.warn("The server doesn't know " + packet.getClass().getName() + ", so it wasn't sent");
+    }
+
+    /**
+     * @return the most bytes a packet from the server may take. The connection is closed at one that takes more
+     */
+    protected int getMaxPacketBytes() {
+        return 1 << 24;
     }
 
     /**

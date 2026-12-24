@@ -17,11 +17,13 @@ import com.terminalvelocitycabbage.engine.util.touples.Pair;
 import com.terminalvelocitycabbage.templates.events.RenderGraphStageExecutionEvent;
 import org.lwjgl.opengl.GLCapabilities;
 
-import javax.management.ReflectionException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import javax.management.ReflectionException;
 
 public class RenderGraph {
 
@@ -215,6 +217,47 @@ public class RenderGraph {
                     Log.crash("Could not add node " + identifier + " to graph node " + renderNode, new RuntimeException(e));
                 }
                 return this;
+            }
+
+            /**
+             * Adds nodes in front of one that this path already has, such as for a mod to add its own to the game's
+             * @param anchor The {@link Identifier} of the node to add them in front of
+             * @param nodes Adds the nodes to the empty builder it is given, in the order they should run
+             * @return this Builder (for easy changing of methods)
+             */
+            public Config before(Identifier anchor, Consumer<Config> nodes) {
+                return insert(anchor, nodes, true);
+            }
+
+            /**
+             * Adds nodes behind one that this path already has, see {@link #before}
+             * @return this Builder (for easy changing of methods)
+             */
+            public Config after(Identifier anchor, Consumer<Config> nodes) {
+                return insert(anchor, nodes, false);
+            }
+
+            private Config insert(Identifier anchor, Consumer<Config> nodes, boolean before) {
+                if (!graphNodes.containsKey(anchor)) throw new IllegalArgumentException("This render path has no node " + anchor + ". It has " + graphNodes.keySet());
+                var added = builder();
+                nodes.accept(added);
+                renderConfig.addAll(added.renderConfig);
+                //A linked map only adds to its ends, so everything is put back in order
+                var all = new LinkedHashMap<>(graphNodes);
+                graphNodes.clear();
+                all.forEach((identifier, node) -> {
+                    if (before && identifier.equals(anchor)) graphNodes.putAll(added.graphNodes);
+                    graphNodes.put(identifier, node);
+                    if (!before && identifier.equals(anchor)) graphNodes.putAll(added.graphNodes);
+                });
+                return this;
+            }
+
+            /**
+             * @return The identifiers of the nodes added so far, in the order they run
+             */
+            public List<Identifier> getNodes() {
+                return List.copyOf(graphNodes.keySet());
             }
 
             /**

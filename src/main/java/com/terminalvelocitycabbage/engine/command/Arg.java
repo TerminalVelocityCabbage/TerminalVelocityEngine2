@@ -1,10 +1,14 @@
 package com.terminalvelocitycabbage.engine.command;
 
+import com.terminalvelocitycabbage.engine.registry.Registry;
 import org.joml.Vector3f;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -55,6 +59,29 @@ public final class Arg<T> {
         return Arg.<String>of(name, token -> choices.get().stream().filter(choice -> choice.equalsIgnoreCase(token)).findFirst()
                 .orElseThrow(() -> new CommandException("Invalid " + name + ": " + token + " (one of " + String.join(", ", choices.get()) + ")")))
                 .suggests(choices);
+    }
+
+    // One of a registry's contents that offered allows, typed as its identifier's name, or as namespace:name to tell apart those of
+    // two mods that share a name. The registry is asked for when the command is typed, as it may fill after commands register
+    public static <T> Arg<T> registered(String name, Supplier<Registry<T>> registry, Predicate<T> offered) {
+        Supplier<Map<String, T>> choices = () -> {
+            var all = registry.get().getRegistryContents().entrySet().stream().filter(entry -> offered.test(entry.getValue())).toList();
+            Map<String, T> spelled = new TreeMap<>();
+            for (var entry : all) {
+                boolean shared = all.stream().filter(other -> other.getKey().name().equals(entry.getKey().name())).count() > 1;
+                spelled.put(shared ? entry.getKey().namespace() + ":" + entry.getKey().name() : entry.getKey().name(), entry.getValue());
+            }
+            return spelled;
+        };
+        return Arg.<T>of(name, token -> registry.get().getRegistryContents().entrySet().stream()
+                .filter(entry -> offered.test(entry.getValue()) && token.equalsIgnoreCase(entry.getKey().namespace() + ":" + entry.getKey().name())).findFirst().map(Map.Entry::getValue)
+                .or(() -> choices.get().entrySet().stream().filter(choice -> choice.getKey().equalsIgnoreCase(token)).findFirst().map(Map.Entry::getValue))
+                .orElseThrow(() -> new CommandException("Invalid " + name + ": " + token + " (one of " + String.join(", ", choices.get().keySet()) + ")")))
+                .suggests(() -> choices.get().keySet());
+    }
+
+    public static <T> Arg<T> registered(String name, Supplier<Registry<T>> registry) {
+        return registered(name, registry, _ -> true);
     }
 
     // Three numbers joined by commas, since a space would start the next argument: x,y,z

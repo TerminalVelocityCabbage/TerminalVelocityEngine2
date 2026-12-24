@@ -14,6 +14,7 @@ import org.lwjgl.system.MemoryStack;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Locale;
 
 import static org.lwjgl.nanovg.NanoVG.*;
 
@@ -477,10 +478,10 @@ public abstract class WidgetRenderNode extends UIRenderNode {
     private void jumpToTypedLetter(int list) {
         for (var event : heardEvents(UICharInputEvent.EVENT)) {
             if (!(event instanceof UICharInputEvent typed) || typed.isSpecialInput()) continue;
-            var letter = typed.getCharacterString().toLowerCase();
+            var letter = typed.getCharacterString().toLowerCase(Locale.ROOT);
             for (int index = 0; index < popupOptions.size(); index++) {
                 var option = popupOptions.get(index);
-                if (!option.substring(option.lastIndexOf(':') + 1).toLowerCase().startsWith(letter)) continue;
+                if (!option.substring(option.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT).startsWith(letter)) continue;
                 highlighted = option;
                 // the share of the list's scrollable range above the option, which is how scrollableContainer keeps its place
                 float range = popupOptions.size() * (POPUP_ROW + POPUP_GAP) - POPUP_GAP - new UIElement(list, getUIContext()).height();

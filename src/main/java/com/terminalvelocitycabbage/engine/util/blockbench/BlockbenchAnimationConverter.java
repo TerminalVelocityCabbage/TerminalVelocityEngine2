@@ -224,7 +224,7 @@ public class BlockbenchAnimationConverter {
 
     private static String mapLerpMode(String bbLerpMode) {
         if (bbLerpMode == null) return "linear";
-        return switch (bbLerpMode.toLowerCase()) {
+        return switch (bbLerpMode.toLowerCase(Locale.ROOT)) {
             case "step" -> "step";
             case "catmullrom" -> "catmullrom";
             default -> "linear";

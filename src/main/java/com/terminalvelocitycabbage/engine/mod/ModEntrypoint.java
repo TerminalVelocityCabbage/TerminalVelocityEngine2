@@ -1,14 +1,16 @@
 package com.terminalvelocitycabbage.engine.mod;
 
 import com.terminalvelocitycabbage.engine.Entrypoint;
+import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.tvevents.EventBus;
 
 import java.util.Map;
 
 public abstract class ModEntrypoint extends Entrypoint {
 
-    private Mod mod;
-    private Map<String, Mod> dependencies;
+    //Set by ModLoader
+    Mod mod;
+    Map<String, Mod> dependencies;
 
     public ModEntrypoint(String namespace) {
         super(namespace);
@@ -24,5 +26,10 @@ public abstract class ModEntrypoint extends Entrypoint {
 
     protected EventBus getEventBus() {
         return mod.getEventBus();
+    }
+
+    //The files of the side this runs on: the game's and every mod's
+    protected GameFileSystem getFileSystem() {
+        return mod.getFileSystem();
     }
 }

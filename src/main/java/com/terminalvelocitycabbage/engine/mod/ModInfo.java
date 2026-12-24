@@ -1,6 +1,7 @@
 package com.terminalvelocitycabbage.engine.mod;
 
 import com.github.zafarkhaja.semver.Version;
+import com.terminalvelocitycabbage.engine.networking.Side;
 import com.terminalvelocitycabbage.engine.util.touples.Pair;
 
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ public class ModInfo {
     private ModIdentity identity;
     private ModAuthors authors;
     private ModDependencies dependencies;
+    private ModEntrypoints entrypoints;
 
     public String getNamespace() {
         return identity.namespace;
@@ -35,6 +37,14 @@ public class ModInfo {
 
     public List<String> getContributors() {
         return authors.contributors;
+    }
+
+    /**
+     * @return the name of the class this mod starts from on a side, or null if it does nothing there. Both sides may name the same one
+     */
+    public String getEntrypoint(Side side) {
+        if (entrypoints == null) return null;
+        return side == Side.CLIENT ? entrypoints.client : entrypoints.server;
     }
 
     public List<Pair<String, Version>> getAllDependencies() {
@@ -62,6 +72,11 @@ public class ModInfo {
             optionalDeps.add(new Pair<>(split[0], Version.parse(split[1])));
         });
         return optionalDeps;
+    }
+
+    public static class ModEntrypoints {
+        String client;
+        String server;
     }
 
     public static class ModIdentity {

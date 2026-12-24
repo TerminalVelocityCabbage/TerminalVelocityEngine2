@@ -2,29 +2,21 @@ package com.terminalvelocitycabbage.engine.networking;
 
 import com.github.simplenet.Client;
 import com.github.simplenet.Server;
-import com.github.simplenet.packet.Packet;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectOutputStream;
-import java.io.Serializable;
 
-public abstract class SerializablePacket implements Serializable {
+/**
+ * Something one side tells the other, registered in {@link com.terminalvelocitycabbage.templates.events.PacketRegistryEvent} with
+ * an identifier, the side that receives it and how to read back what it writes
+ */
+public abstract class SerializablePacket {
+
+    /**
+     * Writes what the reader this packet is registered with reads, in the same order
+     */
+    public abstract void write(PacketOutput out) throws IOException;
 
     public abstract void interpretReceivedByClient(Client client);
 
     public abstract void interpretReceivedByServer(Server server, Client clientSender);
-
-    public Packet pack(NetworkedSide entrypointInstance, Class<? extends SerializablePacket> aClass) {
-        try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
-             ObjectOutputStream oos = new ObjectOutputStream(bos)) {
-            oos.writeObject(aClass.cast(this));
-            return Packet.builder()
-                    .putInt(entrypointInstance.getPacketRegistry().getOpcodeForPacket(aClass))
-                    .putInt(bos.size())
-                    .putBytes(bos.toByteArray());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
 }

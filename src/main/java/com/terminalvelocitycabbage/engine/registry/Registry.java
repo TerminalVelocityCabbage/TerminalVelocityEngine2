@@ -8,6 +8,7 @@ public class Registry<T> {
 
     protected final LinkedHashMap<Identifier, T> registryContents; //The contents of this registry
     protected final T defaultItem; //The default item if an attempted retrieval finds no results
+    private boolean locked; //Whether this registry takes no more items
 
     /**
      * Creates a new registry with type T.
@@ -27,12 +28,24 @@ public class Registry<T> {
     }
 
     /**
+     * Closes this registry, once whatever is made from its contents is about to be. Registering or replacing an item afterward throws
+     */
+    public void lock() {
+        locked = true;
+    }
+
+    private void checkOpen(Identifier identifier) {
+        if (locked) throw new IllegalStateException("Cannot register " + identifier + ": this registry is complete. Register it while handling the registry's registration event.");
+    }
+
+    /**
      * Registers an item to this registry for retrieval later by its identifier or name
      * @param identifier The identifier of this registered item
      * @param item The item to be registered
      * @param replaceIfExists Whether to replace an existing item with the same identifier if one already exists
      */
     public Identifier register(Identifier identifier, T item, boolean replaceIfExists) {
+        checkOpen(identifier);
         if (contains(identifier)) {
             if (!replaceIfExists) {
                 Log.warn("Tried to register item of same identifier " + identifier.toString() + " twice, the second addition has been ignored. This will likely cause problems later one (probably crashes)");
@@ -79,6 +92,7 @@ public class Registry<T> {
      * @param replaceIfExists Whether to replace an existing item with the same identifier if one already exists
      */
     public RegistryPair<T> getAndRegister(Identifier identifier, T item, boolean replaceIfExists) {
+        checkOpen(identifier);
         if (contains(identifier)) {
             if (!replaceIfExists) {
                 Log.warn("Tried to register item of same identifier " + identifier.toString() + " twice, the second addition has been ignored. This will likely cause problems later one (probably crashes)");
@@ -125,6 +139,7 @@ public class Registry<T> {
      * @return A registry pair representing the new object and it's registry identifier
      */
     public RegistryPair<T> replace(Identifier identifier, T newItem) {
+        checkOpen(identifier);
         if (!contains(identifier)) {
             Log.warn("Cannot replace registry item with ID: " + identifier.toString() + " since it does not exist in this registry.");
             return null;
