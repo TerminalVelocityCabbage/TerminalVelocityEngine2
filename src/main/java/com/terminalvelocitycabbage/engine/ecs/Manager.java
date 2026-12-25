@@ -13,12 +13,8 @@ import com.terminalvelocitycabbage.templates.ecs.systems.SpatialIndexSystem;
 import org.joml.Vector3dc;
 
 import javax.management.ReflectionException;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInput;
-import java.io.DataInputStream;
 import java.io.DataOutput;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,17 +24,15 @@ import java.util.function.Consumer;
  * The Manager is what any implementation should interact with to "manage" their entities components and systems.
  * This is where you register your systems, add your entities, and store your components.
  * Entities can be created, given components, queried and freed from several threads at once (e.g. world generation workers
- * spawning entities while systems run). Each entity is used by one thread at a time; queries may see an entity another thread
- * is still adding components to. Registering components, systems, templates and relationship types happens during init only.
+ * spawning entities while systems run). Each entity is used by one thread at a time. A query lists an entity from when it has the
+ * components asked for until it is about to lose one: where another thread may free it or remove one meanwhile, its component may be
+ * null by the time it is read. Registering components, systems, templates and relationship types happens during init only.
  */
 public class Manager {
 
     //The pool of free components
     MultiPool componentPool;
-    //a map of all components and their entities, concurrent sets so any thread can add or remove an entity
-    Map<Class<? extends Component>, Set<Entity>> activeComponents;
-
-    //The pool of free entities
+    //Creates entities, but keeps none: code still holding a freed one would find it had become another entity
     ReflectionPool<Entity> entityPool;
     //The list of active entities
     Map<UUID, Entity> activeEntities;
@@ -48,11 +42,8 @@ public class Manager {
     //The list of systems that runs on this manager
     Map<Class<? extends System>, System> systems;
 
-    //A cache of recent queries to the manager
-    Map<List<Class<? extends Component>>, Set<Entity>> entityQueryCache;
-
-    //Narrowed queries by identifier, kept subsets of their queries alongside the cache (see EntityView)
-    final Map<Identifier, EntityView> views = new ConcurrentHashMap<>();
+    //Which entities have which components
+    final EntityQueries queries = new EntityQueries();
 
     //A list of components and their identifiers
     Map<String, Class<? extends Component>> componentNameToClassMap;
@@ -60,37 +51,26 @@ public class Manager {
     //A list of systems and their identifiers
     Map<String, Class<? extends System>> systemNameToClassMap;
 
-    //The identifiers serializable components are written under, both ways
-    Map<Class<? extends SerializableComponent>, Identifier> serializedComponentIds;
-    Map<Identifier, Class<? extends SerializableComponent>> serializedComponentClasses;
+    //Reads and writes entities
+    private final EntitySerializer serializer = new EntitySerializer();
 
     //Positioned entities by grid cell, for forEachWithin
     final SpatialIndex spatialIndex = new SpatialIndex();
 
     //Stores entity relationships
-    Map<String, Map<Entity, Set<Entity>>> entityRelationships;
-    Map<String, Map<Entity, Set<Entity>>> inverseEntityRelationships;
+    private final Relationships relationships = new Relationships();
 
     public Manager() {
         entityTemplates = new Registry<>();
 
         activeEntities = new ConcurrentHashMap<>();
-        activeComponents = new ConcurrentHashMap<>();
         systems = new HashMap<>();
 
         componentPool = new MultiPool();
-        entityPool = new ReflectionPool<>(Entity.class, 0);
-
-        entityQueryCache = new ConcurrentHashMap<>();
+        entityPool = new ReflectionPool<>(Entity.class, 0, 0);
 
         componentNameToClassMap = new HashMap<>();
         systemNameToClassMap = new HashMap<>();
-
-        serializedComponentIds = new LinkedHashMap<>();
-        serializedComponentClasses = new HashMap<>();
-
-        entityRelationships = new ConcurrentHashMap<>();
-        inverseEntityRelationships = new ConcurrentHashMap<>();
     }
 
     /**
@@ -113,7 +93,7 @@ public class Manager {
         String stringId = componentType.getSimpleName().toLowerCase(Locale.ROOT).replace("component", "");
         componentNameToClassMap.put(stringId, componentType);
         componentPool.getPool(componentType, true, initialPoolSize);
-        activeComponents.put(componentType, ConcurrentHashMap.newKeySet());
+        queries.register(componentType);
     }
 
     /**
@@ -124,8 +104,7 @@ public class Manager {
      */
     public <T extends SerializableComponent> void registerComponent(Class<T> componentType, Identifier identifier) {
         registerComponent(componentType);
-        serializedComponentIds.put(componentType, identifier);
-        serializedComponentClasses.put(identifier, componentType);
+        serializer.register(componentType, identifier);
     }
 
     public Class<? extends Component> getComponentClass(String name) {
@@ -133,15 +112,17 @@ public class Manager {
     }
 
     /**
-     * Gets a component of the type requested from the componentTypeSet
+     * Gets a component of the type requested from the componentTypeSet and gives it to an entity, see {@link Entity#addComponent}
      * @param type the class of the component you wish to retrieve
+     * @param obtainer the entity that gets the component
      * @param <T> any component which extends {@link Component}
      * @return a component object from the componentTypeSet of the type requested.
      */
     public <T extends Component> T obtainComponent(Class<T> type, Entity obtainer) {
         if (!componentPool.hasType(type)) Log.crash("Could not retrieve pool of type " + type.getName() + " has this pool been added?", new RuntimeException("No pool exists of type " + type.getName()));
         var component = componentPool.obtain(type);
-        activeComponents.get(type).add(obtainer);
+        obtainer.setComponent(component); //before any query lists it, so none finds the entity without it
+        queries.add(obtainer, type);
         return component;
     }
 
@@ -190,14 +171,17 @@ public class Manager {
         Entity entity = entityPool.obtain();
         entity.setManager(this);
         entity.setID(id);
-        entity.template = null; // pooled entities keep their last one
-        activeEntities.put(entity.getID(), entity);
+        //replacing the other would leave it in every query with no way to find it by its id and free it
+        if (activeEntities.putIfAbsent(id, entity) != null) throw new IllegalArgumentException("An active entity already has the id " + id);
         return entity;
     }
 
     /**
-     * creates a new entity and adds it to the active entities list for modification later
+     * creates a new entity with a copy of each component of another, and adds it to the active entities list for modification later.
+     * See {@link FieldMapper} for which values the two get their own of and which they share. A component marks a field
+     * {@code transient} if each entity needs one of its own (e.g. a brain), which the new entity's component then starts without
      *
+     * @param template the entity to copy
      * @return the newly created entity
      */
     public Entity duplicateEntity(Entity template) {
@@ -244,21 +228,7 @@ public class Manager {
      * @param out the stream to write to
      */
     public void writeEntity(Entity entity, DataOutput out) throws IOException {
-        out.writeLong(entity.getID().getMostSignificantBits());
-        out.writeLong(entity.getID().getLeastSignificantBits());
-        out.writeBoolean(entity.template != null);
-        if (entity.template != null) out.writeUTF(entity.template.toString());
-        List<Class<? extends SerializableComponent>> written = new ArrayList<>();
-        for (var type : serializedComponentIds.keySet()) if (entity.hasComponent(type)) written.add(type);
-        out.writeInt(written.size());
-        for (var type : written) {
-            //each one length-prefixed, so a reader without its type registered can skip it
-            var bytes = new ByteArrayOutputStream();
-            entity.getComponentUnsafe(type).write(new DataOutputStream(bytes));
-            out.writeUTF(serializedComponentIds.get(type).toString());
-            out.writeInt(bytes.size());
-            out.write(bytes.toByteArray());
-        }
+        serializer.write(entity, out);
     }
 
     /**
@@ -270,22 +240,7 @@ public class Manager {
      * @return the created or updated entity
      */
     public Entity readEntity(DataInput in) throws IOException {
-        var id = new UUID(in.readLong(), in.readLong());
-        var template = in.readBoolean() ? Identifier.fromString(in.readUTF()) : null;
-        var entity = getEntityWithID(id);
-        if (entity == null) {
-            entity = template != null && hasEntityTemplate(template) ? createEntityFromTemplate(template, id) : createEntity(id);
-            entity.template = template; // kept even when unregistered here, so writing it again doesn't lose it
-        }
-        for (int i = in.readInt(); i > 0; i--) {
-            var type = serializedComponentClasses.get(Identifier.fromString(in.readUTF()));
-            var bytes = new byte[in.readInt()];
-            in.readFully(bytes);
-            if (type == null) continue;
-            var component = entity.hasComponent(type) ? entity.getComponentUnsafe(type) : entity.addComponent(type);
-            component.read(new DataInputStream(new ByteArrayInputStream(bytes)));
-        }
-        return entity;
+        return serializer.read(this, in);
     }
 
     /**
@@ -293,29 +248,6 @@ public class Manager {
      */
     public Collection<Entity> getEntities() {
         return activeEntities.values();
-    }
-
-    /**
-     * Keeps every cached query over componentType in step with entity, after it gained or lost a component of that type
-     *
-     * @param entity The entity whose components changed
-     * @param componentType The type of component it gained or lost
-     */
-    protected void updateQueryCache(Entity entity, Class<? extends Component> componentType) {
-        //Updated in place rather than dropped: entities spawn and despawn every frame while a world streams in, and rebuilding
-        //each query over them on its next call cost more than the queries saved. Locked with getEntitiesWith's build, so a
-        //query can't cache a result this change made stale
-        synchronized (entityQueryCache) {
-            entityQueryCache.forEach((key, entities) -> {
-                if (!key.contains(componentType)) return;
-                if (hasAll(entity, key)) entities.add(entity);
-                else entities.remove(entity);
-            });
-        }
-        //views only lose entities this way; whoever fills one decides what joins it
-        for (var view : views.values()) {
-            if (view.query.contains(componentType) && !hasAll(entity, view.query)) view.entities.remove(entity);
-        }
     }
 
     /**
@@ -327,7 +259,7 @@ public class Manager {
     @SafeVarargs
     public final EntityView createView(Identifier identifier, Class<? extends Component>... componentTypes) {
         var view = new EntityView(this, componentTypes);
-        if (views.putIfAbsent(identifier, view) != null) Log.crash("Entity view already exists: " + identifier);
+        if (queries.views.putIfAbsent(identifier, view) != null) Log.crash("Entity view already exists: " + identifier);
         return view;
     }
 
@@ -335,59 +267,16 @@ public class Manager {
      * @return The view created under identifier, or null if there is none
      */
     public EntityView getView(Identifier identifier) {
-        return views.get(identifier);
-    }
-
-    static boolean hasAll(Entity entity, List<Class<? extends Component>> componentTypes) {
-        for (Class<? extends Component> componentType : componentTypes) {
-            if (!entity.hasComponent(componentType)) return false;
-        }
-        return true;
+        return queries.views.get(identifier);
     }
 
     /**
      * @param componentTypes a list of component types which an entity returned must have
-     * @return the set of entities which match this selection
+     * @return the set of entities which match this selection, which callers can't change but which follows the entities as they change
      */
     @SafeVarargs
     public final Set<Entity> getEntitiesWith(Class<? extends Component>... componentTypes) {
-
-        //Early exit for unregistered components
-        for (Class<? extends Component> componentType : componentTypes) {
-            if (!componentPool.hasType(componentType)) Log.crash("No component of type found: " + componentType);
-        }
-
-        //check the cache if this query has been made before. A cached set stays live, kept in step as entities change (see
-        //updateQueryCache); it is concurrent, so callers can iterate one while entities are spawned, changed or freed, on this
-        //thread or others, and see each change or not. The varargs array is the key as it is: no string is built per query, and
-        //callers never change it
-        var queryKey = Arrays.asList(componentTypes);
-        var cached = entityQueryCache.get(queryKey);
-        if (cached != null) return cached;
-
-        synchronized (entityQueryCache) {
-            //Walks only the smallest component's entities, checking the others' sets for each, instead of copying every set
-            Set<Entity> smallest = null;
-            for (Class<? extends Component> componentType : componentTypes) {
-                Set<Entity> entities = activeComponents.get(componentType);
-                if (smallest == null || entities.size() < smallest.size()) smallest = entities;
-            }
-            Set<Entity> common = ConcurrentHashMap.newKeySet();
-            if (smallest != null) {
-                candidates:
-                for (Entity entity : smallest) {
-                    for (Class<? extends Component> componentType : componentTypes) {
-                        if (!activeComponents.get(componentType).contains(entity)) continue candidates;
-                    }
-                    common.add(entity);
-                }
-            }
-
-            //Cache this query, empty results included so they aren't rebuilt on every call
-            entityQueryCache.put(queryKey, common);
-
-            return common;
-        }
+        return queries.find(componentTypes);
     }
 
     /**
@@ -489,20 +378,13 @@ public class Manager {
     }
 
     /**
-     * Removes the entity from the active entity list and adds it back to the entity pool for later use
+     * Removes the entity from the active entity list and frees its components for other entities to use
      * @param entity The entity that is no longer in use
      */
     public void freeEntity(Entity entity) {
         entity.removeAllComponents();
         activeEntities.remove(entity.getID());
-        // both directions, before the entity goes back to the pool, so no relationship names its object once it is reused
-        for (String relationshipType : getRelationshipTypes()) {
-            clearRelationships(entity, relationshipType);
-            Set<Entity> entities = inverseRelationships(relationshipType).remove(entity);
-            if (entities != null) {
-                for (Entity entity2 : entities) relationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity);
-            }
-        }
+        relationships.forget(entity);
         entityPool.free(entity);
     }
 
@@ -511,15 +393,14 @@ public class Manager {
      * @param relationshipType a string representing a type of relationship
      */
     public void registerRelationshipType(String relationshipType) {
-        entityRelationships.put(relationshipType, new ConcurrentHashMap<>());
-        inverseEntityRelationships.put(relationshipType, new ConcurrentHashMap<>());
+        relationships.register(relationshipType);
     }
 
     /**
      * @return All registered types of relationship tracked by this manager
      */
     public Set<String> getRelationshipTypes() {
-        return entityRelationships.keySet();
+        return relationships.forward.keySet();
     }
 
     /**
@@ -530,8 +411,7 @@ public class Manager {
      * @param entity2 The entity the relationship applies to
      */
     public void addRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        relationships(relationshipType).computeIfAbsent(entity1, a -> ConcurrentHashMap.newKeySet()).add(entity2);
-        inverseRelationships(relationshipType).computeIfAbsent(entity2, a -> ConcurrentHashMap.newKeySet()).add(entity1);
+        relationships.add(entity1, relationshipType, entity2);
     }
 
     /**
@@ -542,8 +422,7 @@ public class Manager {
      * @param entity2 The entity the relationship applies to
      */
     public void removeRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        relationships(relationshipType).getOrDefault(entity1, Collections.emptySet()).remove(entity2);
-        inverseRelationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity1);
+        relationships.remove(entity1, relationshipType, entity2);
     }
 
     /**
@@ -553,9 +432,7 @@ public class Manager {
      * @param relationshipType The type of relationship
      */
     public void clearRelationships(Entity entity, String relationshipType) {
-        Set<Entity> entities = relationships(relationshipType).remove(entity);
-        if (entities == null) return;
-        for (Entity entity2 : entities) inverseRelationships(relationshipType).getOrDefault(entity2, Collections.emptySet()).remove(entity);
+        relationships.clear(entity, relationshipType);
     }
 
     /**
@@ -566,7 +443,7 @@ public class Manager {
      * @return All entities that have a relationship towards the provided entity semantically
      */
     public Set<Entity> getAllEntitiesThat(String relationshipType, Entity entity) {
-        return inverseRelationships(relationshipType).getOrDefault(entity, Collections.emptySet());
+        return Relationships.of(relationships.inverse, relationshipType, entity);
     }
 
     /**
@@ -577,7 +454,7 @@ public class Manager {
      * @return all entities that entity has the given relationship with
      */
     public Set<Entity> getAllEntitiesThat(Entity entity, String relationshipType) {
-        return relationships(relationshipType).getOrDefault(entity, Collections.emptySet());
+        return Relationships.of(relationships.forward, relationshipType, entity);
     }
 
     /**
@@ -589,36 +466,21 @@ public class Manager {
      * @return if a relationship between two entities exists
      */
     public boolean entityHasRelationship(Entity entity1, String relationshipType, Entity entity2) {
-        return relationships(relationshipType).getOrDefault(entity1, Collections.emptySet()).contains(entity2);
+        return getAllEntitiesThat(entity1, relationshipType).contains(entity2);
     }
 
     /**
      * @return An unmodifiable map of primary entity relationships
      */
     public Map<String, Map<Entity, Set<Entity>>> getEntityRelationships() {
-        return Collections.unmodifiableMap(entityRelationships);
+        return Collections.unmodifiableMap(relationships.forward);
     }
 
     /**
      * @return An unmodifiable map of inverse entity relationships
      */
     public Map<String, Map<Entity, Set<Entity>>> getInverseEntityRelationships() {
-        return Collections.unmodifiableMap(inverseEntityRelationships);
-    }
-
-    // A registered relationship type's map, failing with its name instead of a NullPointerException for an unregistered one
-    private Map<Entity, Set<Entity>> relationships(String relationshipType) {
-        return registered(entityRelationships, relationshipType);
-    }
-
-    private Map<Entity, Set<Entity>> inverseRelationships(String relationshipType) {
-        return registered(inverseEntityRelationships, relationshipType);
-    }
-
-    private static Map<Entity, Set<Entity>> registered(Map<String, Map<Entity, Set<Entity>>> relationships, String relationshipType) {
-        var map = relationships.get(relationshipType);
-        if (map == null) throw new IllegalArgumentException("Unregistered relationship type: " + relationshipType);
-        return map;
+        return Collections.unmodifiableMap(relationships.inverse);
     }
 
     public List<Class> getComponents() {

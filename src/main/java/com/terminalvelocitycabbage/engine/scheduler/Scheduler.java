@@ -282,7 +282,7 @@ public class Scheduler {
         // Run due scheduled tasks
         while (!scheduledTasks.isEmpty() && scheduledTasks.peek().nextRun <= now) {
             ScheduledTask task = scheduledTasks.poll();
-            if (task.handle.isCancelled()) scheduledTasks.remove(task);
+            if (task.handle.isCancelled()) continue; // polled already, so it is gone for good
 
             task.runnable.run();
             if (task.interval > 0) {

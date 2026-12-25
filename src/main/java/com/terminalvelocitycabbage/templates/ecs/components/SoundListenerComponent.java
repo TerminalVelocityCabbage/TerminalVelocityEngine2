@@ -6,7 +6,7 @@ import com.terminalvelocitycabbage.engine.ecs.Component;
 
 public class SoundListenerComponent implements Component {
 
-    SoundListener listener;
+    transient SoundListener listener;
 
     public SoundListenerComponent() {
         this.listener = new SoundListener();

@@ -238,10 +238,14 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     @Override
     public void destroy() {
-        windowManager.destroy();
-        modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().destroy());
-        soundManager.cleanup();
-        soundDeviceManager.cleanup();
+        try {
+            windowManager.destroy();
+            modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().destroy());
+            soundManager.cleanup();
+            soundDeviceManager.cleanup();
+        } finally {
+            super.destroy(); //shuts the scheduler's pools down, as their threads would keep the JVM alive
+        }
     }
 
     public Registry<RenderGraph> getRenderGraphRegistry() {

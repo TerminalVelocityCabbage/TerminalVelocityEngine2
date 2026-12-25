@@ -5,14 +5,26 @@ import com.terminalvelocitycabbage.tvevents.EventBus;
 import com.terminalvelocitycabbage.engine.graph.Routine;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.templates.events.RoutineSystemExecutionEvent;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -64,23 +76,52 @@ public class ECSTests {
         public void setDefaults() { }
     }
 
+    //Keeps its data every way a component may
+    public static class VariedComponent implements Component {
+
+        public int shown;
+        private int hidden;
+        private float[] array;
+        private Vector3f replaced;
+        private final Vector3f vector = new Vector3f();
+        private final Matrix4f matrix = new Matrix4f();
+        private final Map<String, Integer> map = new HashMap<>();
+        private final List<String> list = new ArrayList<>();
+        private Identifier identifier;
+        private transient Object own; //what each entity needs one of its own of
+
+        @Override
+        public void setDefaults() {
+            shown = hidden = 0;
+            array = new float[0];
+            replaced = null;
+            vector.zero();
+            matrix.identity();
+            map.clear();
+            list.clear();
+            identifier = null;
+            own = null;
+        }
+    }
+
     public static class MoveEntitySystem extends System {
 
         @Override
         public void update(Manager manager, float deltaTime) {
             manager.getEntitiesWith(PositionComponent.class).forEach(entity -> {
-                entity.getComponent(PositionComponent.class).getPosition().add(1 * deltaTime, 0 * deltaTime, 0 * deltaTime);
+                entity.getComponent(PositionComponent.class).getPosition().x += deltaTime;
             });
         }
     }
 
+    //Along another axis, so that it can run at the same time as MoveEntitySystem
     public static class MoveEntitySystem2 extends System {
 
         @Override
         public void update(Manager manager, float deltaTime) {
             for (int i = 0; i < 10000; i++) {
                 manager.getEntitiesWith(PositionComponent.class).forEach(entity -> {
-                    entity.getComponent(PositionComponent.class).getPosition().add(2 * deltaTime, 0 * deltaTime, 0 * deltaTime);
+                    entity.getComponent(PositionComponent.class).getPosition().y += 2 * deltaTime;
                 });
             }
         }
@@ -121,6 +162,66 @@ public class ECSTests {
     }
 
     @Test
+    void componentsAreReusedLikeNew() {
+        manager.registerComponent(VariedComponent.class);
+        var first = manager.createEntity();
+        var component = first.addComponent(VariedComponent.class);
+        component.hidden = 3;
+        component.list.add("left behind");
+        first.removeComponent(VariedComponent.class);
+
+        var second = manager.createEntity();
+        assertSame(component, second.addComponent(VariedComponent.class));
+        assertEquals(0, component.hidden);
+        assertTrue(component.list.isEmpty());
+        assertEquals(Set.of(second), manager.getEntitiesWith(VariedComponent.class));
+
+        //freeing one twice must not hand its component to two others
+        manager.freeEntity(second);
+        manager.freeEntity(second);
+        assertNotSame(manager.createEntity().addComponent(VariedComponent.class), manager.createEntity().addComponent(VariedComponent.class));
+    }
+
+    @Test
+    void threadsSpawnAndFreeAtOnce() throws Exception {
+        manager.registerComponent(PositionComponent.class);
+        manager.registerComponent(VelocityComponent.class);
+        Set<Entity> kept = ConcurrentHashMap.newKeySet();
+        try (var threads = Executors.newFixedThreadPool(4)) {
+            List<Future<?>> running = new ArrayList<>();
+            for (int thread = 0; thread < 4; thread++) {
+                running.add(threads.submit(() -> {
+                    for (int i = 0; i < 2000; i++) {
+                        var entity = manager.createEntity();
+                        entity.addComponent(PositionComponent.class).getPosition().x = i;
+                        entity.addComponent(VelocityComponent.class);
+                        if (i == 1000) manager.getEntitiesWith(VelocityComponent.class, PositionComponent.class); //built while others spawn
+                        assertEquals(i, entity.getComponent(PositionComponent.class).getPosition().x); //no other thread was given it
+                        if (i % 10 == 0) kept.add(entity);
+                        else manager.freeEntity(entity);
+                    }
+                }));
+            }
+            for (var thread : running) thread.get();
+        }
+        assertEquals(800, kept.size());
+        assertEquals(kept, manager.getEntitiesWith(VelocityComponent.class, PositionComponent.class));
+        assertEquals(kept, manager.getEntitiesWith(PositionComponent.class));
+        Set<Component> components = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (var entity : kept) assertTrue(components.add(entity.getComponent(PositionComponent.class))); //each has its own
+    }
+
+    @Test
+    void freedEntitiesAreNotReused() {
+        var freed = manager.createEntity();
+        var id = freed.getID();
+        manager.freeEntity(freed);
+        assertNotSame(freed, manager.createEntity());
+        assertEquals(id, freed.getID());
+        assertNull(manager.getEntityWithID(id));
+    }
+
+    @Test
     void getEntitiesSingle() {
         manager.registerComponent(PositionComponent.class);
         manager.registerComponent(VelocityComponent.class);
@@ -144,6 +245,90 @@ public class ECSTests {
         entity2.addComponent(PositionComponent.class);
         var entities = manager.getEntitiesWith(PositionComponent.class, VelocityComponent.class);
         assertEquals(1, entities.size());
+    }
+
+    @Test
+    void removingAMissingComponentDoesNothing() {
+        manager.registerComponent(PositionComponent.class);
+        manager.registerComponent(VelocityComponent.class);
+        var entity = manager.createEntity();
+        entity.removeComponent(PositionComponent.class);
+        assertTrue(entity.isEmpty());
+        entity.addComponent(VelocityComponent.class);
+        entity.removeComponent(PositionComponent.class);
+        assertFalse(entity.isEmpty());
+        entity.removeComponent(VelocityComponent.class);
+        entity.removeComponent(VelocityComponent.class);
+        assertTrue(entity.isEmpty());
+        assertEquals(Set.of(), manager.getEntitiesWith(VelocityComponent.class));
+    }
+
+    @Test
+    void queriesCannotBeChangedByTheirCallers() {
+        manager.registerComponent(PositionComponent.class);
+        var entity = manager.createEntity();
+        entity.addComponent(PositionComponent.class);
+        for (int i = 0; i < 2; i++) { //built, then cached
+            var entities = manager.getEntitiesWith(PositionComponent.class);
+            assertThrows(UnsupportedOperationException.class, entities::clear);
+            assertThrows(UnsupportedOperationException.class, () -> entities.remove(entity));
+            assertThrows(UnsupportedOperationException.class, () -> entities.add(entity));
+        }
+        assertEquals(Set.of(entity), manager.getEntitiesWith(PositionComponent.class));
+    }
+
+    @Test
+    void queriesIgnoreTheOrderOfTheirComponents() {
+        manager.registerComponent(PositionComponent.class);
+        manager.registerComponent(VelocityComponent.class);
+        var one = manager.getEntitiesWith(PositionComponent.class, VelocityComponent.class);
+        var other = manager.getEntitiesWith(VelocityComponent.class, PositionComponent.class);
+        var entity = manager.createEntity();
+        entity.addComponent(PositionComponent.class);
+        entity.addComponent(VelocityComponent.class);
+        assertEquals(Set.of(entity), one);
+        assertEquals(Set.of(entity), other);
+        entity.free();
+        assertEquals(Set.of(), one);
+        assertEquals(Set.of(), other);
+    }
+
+    //Components come and go on other threads while systems run. A query lists an entity only while it has them, so a reader that
+    //finds one missing was only overtaken: the entity is no longer listed either
+    @Test
+    void queriesOnlyListEntitiesWithTheirComponents() {
+        manager.registerComponent(PositionComponent.class);
+        var entities = manager.getEntitiesWith(PositionComponent.class);
+        var done = new AtomicBoolean();
+        var changing = CompletableFuture.runAsync(() -> {
+            try {
+                for (int round = 0; round < 1000; round++) {
+                    List<Entity> changed = new ArrayList<>(); //new ones each round, so none is listed again
+                    for (int i = 0; i < 100; i++) changed.add(manager.createEntity());
+                    for (var entity : changed) entity.addComponent(PositionComponent.class);
+                    for (int i = 0; i < 100; i++) {
+                        if (i % 2 == 0) changed.get(i).removeComponent(PositionComponent.class);
+                        else changed.get(i).removeAllComponents();
+                    }
+                }
+            } finally {
+                done.set(true);
+            }
+        });
+        int listedWithout = 0;
+        while (!done.get()) {
+            for (var entity : entities) if (entity.getComponentUnsafe(PositionComponent.class) == null && entities.contains(entity)) listedWithout++;
+        }
+        changing.join();
+        assertEquals(0, listedWithout);
+        assertEquals(Set.of(), entities);
+    }
+
+    @Test
+    void firstEntityOfAnEmptyQueryThrows() {
+        manager.registerComponent(PositionComponent.class);
+        assertThrows(NoSuchElementException.class, () -> manager.getFirstEntityWith(PositionComponent.class));
+        assertThrows(RuntimeException.class, () -> manager.getEntitiesWith(VelocityComponent.class)); //never registered
     }
 
     //A cached query follows entities gaining and losing components, and being freed, without being rebuilt
@@ -228,6 +413,21 @@ public class ECSTests {
         assertNotEquals(id1, id2);
     }
 
+    //two entities with one id would both be found by queries, but only the last by its id, so the first could never be freed
+    @Test
+    void anIdBelongsToOneActiveEntity() {
+        manager.registerComponent(PositionComponent.class);
+        var id = UUID.randomUUID();
+        var entity = manager.createEntity(id);
+        entity.addComponent(PositionComponent.class);
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> manager.createEntity(id)).getMessage().contains(id.toString()));
+        assertSame(entity, manager.getEntityWithID(id));
+        assertEquals(1, manager.getEntities().size());
+        entity.free();
+        assertNull(manager.getEntityWithID(id));
+        assertNotNull(manager.createEntity(id)); //free again
+    }
+
     @Test
     void testFreePersistentEntities() {
         manager.registerComponent(PositionComponent.class);
@@ -279,6 +479,49 @@ public class ECSTests {
         assertTrue(entity2.hasComponent(PositionComponent.class));
         assertTrue(entity2.hasComponent(VelocityComponent.class));
         assertNotEquals(entity1.getComponent(PositionComponent.class), entity2.getComponent(PositionComponent.class));
+        assertEquals(new Vector3f(0, 1, 0), entity2.getComponent(PositionComponent.class).getPosition());
+        assertNotEquals(entity1.getID(), entity2.getID());
+        assertSame(entity2, manager.getEntityWithID(entity2.getID()));
+        assertEquals(Set.of(entity1, entity2), manager.getEntitiesWith(PositionComponent.class));
+    }
+
+    @Test
+    void duplicatesHaveTheirOwnCopyOfEverything() {
+        manager.registerComponent(VariedComponent.class);
+        var entity = manager.createEntity();
+        var original = entity.addComponent(VariedComponent.class);
+        original.shown = 1;
+        original.hidden = 2;
+        original.array = new float[] {3, 4};
+        original.replaced = new Vector3f(5);
+        original.vector.set(6);
+        original.matrix.translate(7, 8, 9);
+        original.map.put("ten", 10);
+        original.list.add("eleven");
+        original.identifier = new Identifier(TEST_NAMESPACE, "thing", "twelve");
+        original.own = new Object();
+
+        var copy = manager.duplicateEntity(entity).getComponent(VariedComponent.class);
+        for (int i = 0; i < 2; i++) {
+            assertEquals(1, copy.shown);
+            assertEquals(2, copy.hidden);
+            assertArrayEquals(new float[] {3, 4}, copy.array);
+            assertEquals(new Vector3f(5), copy.replaced);
+            assertEquals(new Vector3f(6), copy.vector);
+            assertEquals(new Matrix4f().translate(7, 8, 9), copy.matrix);
+            assertEquals(Map.of("ten", 10), copy.map);
+            assertEquals(List.of("eleven"), copy.list);
+            assertEquals(new Identifier(TEST_NAMESPACE, "thing", "twelve"), copy.identifier);
+            assertNull(copy.own);
+            //then the original moves on, which must not show
+            original.shown = original.hidden = 0;
+            original.array[0] = 0;
+            original.replaced.zero();
+            original.vector.zero();
+            original.matrix.identity();
+            original.map.clear();
+            original.list.clear();
+        }
     }
 
     @Test
@@ -418,7 +661,7 @@ public class ECSTests {
 
         routine.update(manager, dummyEventBus, 10);
 
-        assertEquals(new Vector3f(200010, 0, 0), entity1.getComponent(PositionComponent.class).getPosition());
+        assertEquals(new Vector3f(10, 200000, 0), entity1.getComponent(PositionComponent.class).getPosition());
 
     }
 
@@ -447,12 +690,12 @@ public class ECSTests {
             if (event.getIdentifier().equals(RoutineSystemExecutionEvent.post(new Identifier(TEST_NAMESPACE, "system", "testSystem1")))) {
                 executedSteps.add("testSystem1");
                 Log.info("testSystem1 post");
-                assertEquals(new Vector3f(200020, 0, 0), entity1.getComponent(PositionComponent.class).getPosition());
+                assertEquals(new Vector3f(20, 200000, 0), entity1.getComponent(PositionComponent.class).getPosition());
             }
             if (event.getIdentifier().equals(RoutineSystemExecutionEvent.post(new Identifier(TEST_NAMESPACE, "system", "testSystem2")))) {
                 executedSteps.add("testSystem2");
                 Log.info("testSystem2 post");
-                assertEquals(new Vector3f(200030, 0, 0), entity1.getComponent(PositionComponent.class).getPosition());
+                assertEquals(new Vector3f(30, 200000, 0), entity1.getComponent(PositionComponent.class).getPosition());
             }
         });
 

@@ -5,8 +5,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector3i;
 
-public class Transformation {
-
+public class Transformation implements Cloneable {
 
     Matrix4f transformationMatrix;
 
@@ -98,6 +97,15 @@ public class Transformation {
 
     public void updateTransformationMatrix() {
         this.transformationMatrix.translationRotateScale(position, rotation, scale);
+    }
+
+    @Override
+    public Transformation clone() {
+        var copy = new Transformation();
+        copy.position.set(position);
+        copy.rotation.set(rotation);
+        copy.scale.set(scale);
+        return copy;
     }
 
     @Override

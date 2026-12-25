@@ -22,7 +22,6 @@ public class SoundData implements Identifiable {
     private final int soundID;
     private final Identifier identifier;
 
-    private ShortBuffer pcm;
     private final boolean stereo;
     private final int sampleRate;
 
@@ -37,6 +36,7 @@ public class SoundData implements Identifiable {
         ByteBuffer vorbis = ClientBase.getInstance().getFileSystem().getResource(ResourceCategory.SOUND, identifier).asByteBuffer();
 
         //Read the ogg format into PCM, so we can use it with OPENAL
+        ShortBuffer pcm;
         try (STBVorbisInfo info = STBVorbisInfo.malloc()){
             pcm = readVorbis(vorbis, info);
             stereo = info.channels() != 1;
@@ -44,6 +44,7 @@ public class SoundData implements Identifiable {
         }
 
         alBufferData(soundID, stereo ? AL_FORMAT_STEREO16 : AL_FORMAT_MONO16, pcm, sampleRate);
+        MemoryUtil.memFree(pcm); //OpenAL made its own copy
     }
 
     private ShortBuffer readVorbis(ByteBuffer vorbis, STBVorbisInfo info) {
@@ -63,7 +64,7 @@ public class SoundData implements Identifiable {
             int lengthSamples = stb_vorbis_stream_length_in_samples(decoder);
 
             //Convert Everything and cleanup
-            pcm = MemoryUtil.memAllocShort(lengthSamples);
+            ShortBuffer pcm = MemoryUtil.memAllocShort(lengthSamples);
             pcm.limit(stb_vorbis_get_samples_short_interleaved(decoder, channels, pcm) * channels);
             stb_vorbis_close(decoder);
 
@@ -77,9 +78,6 @@ public class SoundData implements Identifiable {
 
     public void destroy() {
         alDeleteBuffers(this.soundID);
-        if (pcm != null) {
-            MemoryUtil.memFree(pcm);
-        }
     }
 
     public boolean isStereo() {

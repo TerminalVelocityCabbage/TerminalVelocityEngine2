@@ -3,7 +3,7 @@ package com.terminalvelocitycabbage.engine.client.renderer.lighting;
 import com.terminalvelocitycabbage.engine.util.Color;
 import org.joml.Vector3f;
 
-public class DirectionalLight {
+public class DirectionalLight implements Cloneable {
 
     Vector3f direction;
     Color color;
@@ -40,5 +40,10 @@ public class DirectionalLight {
     public DirectionalLight setIntensity(float intensity) {
         this.intensity = intensity;
         return this;
+    }
+
+    @Override
+    public DirectionalLight clone() {
+        return new DirectionalLight(new Vector3f(direction), new Color(color.r(), color.g(), color.b(), color.a()), intensity);
     }
 }

@@ -6,7 +6,7 @@ import com.terminalvelocitycabbage.engine.ecs.Component;
 // The brain an entity thinks with, ticked by the BrainSystem. Each entity needs its own: brains keep their entity's state
 public class BrainComponent implements Component {
 
-    private Brain brain;
+    private transient Brain brain;
 
     @Override
     public void setDefaults() {

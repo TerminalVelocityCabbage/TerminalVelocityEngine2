@@ -6,15 +6,19 @@ import java.lang.reflect.Constructor;
 
 public class ReflectionPool<T extends Poolable> extends TypePool<T> {
 
+    //Enough for what a streaming world frees and spawns again, without holding on to all of a crowd that left
+    private static final int DEFAULT_MAX = 1024;
+
     Constructor<T> constructor;
 
     public ReflectionPool(Class<T> type, int initialCapacity, int maxCapacity) {
-        super(initialCapacity, maxCapacity);
+        super(0, maxCapacity);
         setConstructorOrError(type);
+        fill(initialCapacity); //not by the super constructor, which runs before there is a constructor to create them with
     }
 
     public ReflectionPool(Class<T> type, int initialCapacity) {
-        this(type, initialCapacity, 0);
+        this(type, initialCapacity, DEFAULT_MAX);
     }
 
     public ReflectionPool(Class<T> type) {

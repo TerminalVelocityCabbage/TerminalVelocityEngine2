@@ -18,7 +18,8 @@ public enum MultiInputResolutionStrategy {
     public float resolve(float current, float input) {
         float result = current;
         result = switch (this) {
-            case FLOAT_MIN -> Math.min(input, result);
+            //0 is an input nobody uses, which mustn't win over the ones in use
+            case FLOAT_MIN -> result == 0 ? input : input == 0 ? result : Math.min(input, result);
             case FLOAT_MAX -> Math.max(input, result);
         };
         return result;

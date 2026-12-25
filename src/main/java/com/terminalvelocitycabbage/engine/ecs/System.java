@@ -35,7 +35,7 @@ public abstract class System {
             return;
         }
         var query = List.of(componentTypes);
-        for (var entity : view) if (Manager.hasAll(entity, query)) action.accept(entity);
+        for (var entity : view) if (entity.hasAll(query)) action.accept(entity);
     }
 
     /**

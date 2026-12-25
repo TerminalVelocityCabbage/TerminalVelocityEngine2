@@ -67,7 +67,7 @@ public class ComponentFilter {
             }).toList();
         }
 
-        //Sort out entities that have more than one matching from only one of components
+        //Keep the entities with exactly one component of each only one of set
         for (Set<Class<? extends Component>> componentOneOfComparisons : getRequiredOnlyOneOfComponents()) {
             sortedEntities = sortedEntities.stream().filter(entity -> {
                 int foundMatches = 0;
@@ -77,8 +77,7 @@ public class ComponentFilter {
                         if (foundMatches > 1) return false;
                     }
                 }
-                //Because exactly one match must be found so this must be true
-                return true;
+                return foundMatches == 1;
             }).toList();
         }
 

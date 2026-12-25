@@ -6,7 +6,9 @@ import com.terminalvelocitycabbage.engine.registry.Identifier;
 
 import java.nio.ByteBuffer;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * This is a cache that stores all textures that a game uses until we migrate to using a texture array so
@@ -145,7 +147,12 @@ public class TextureCache {
      * cleans up all textures
      */
     public void cleanup() {
-        generatedTextures.values().forEach(Texture::cleanup);
-        generatedTextureArrays.values().forEach(Texture::cleanup);
+        Set<Texture> textures = new HashSet<>(generatedTextures.values()); //an atlas is there once for each texture on it
+        textures.addAll(generatedAtlases.values());
+        textures.addAll(generatedTextureArrays.values());
+        textures.forEach(Texture::cleanup);
+        generatedTextures.clear();
+        generatedAtlases.clear();
+        generatedTextureArrays.clear();
     }
 }

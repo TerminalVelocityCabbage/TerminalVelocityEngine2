@@ -74,12 +74,12 @@ public abstract non-sealed class BooleanController extends Controller {
 
     @Override
     protected void processMouseMovementControls(MouseMovementControl mmc, int groupIndex) {
-        amount = mmc.hasMoved() ? 1.0f : 0.0f;
+        if (mmc.hasMoved()) amount = 1.0f;
     }
 
     @Override
     protected void processMouseScrollControls(MouseScrollControl msc, int groupIndex) {
-        amount = msc.hasScrolled() ? 1.0f : 0.0f;
+        if (msc.hasScrolled()) amount = 1.0f;
     }
 
     /**

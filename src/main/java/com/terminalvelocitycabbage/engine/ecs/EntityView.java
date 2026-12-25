@@ -15,7 +15,7 @@ import java.util.function.Predicate;
  * <p>
  * Whoever fills it either starts from every match ({@link #fill()}) and narrows ({@link #removeIf(Predicate)}), or, given a cheaper
  * source than the whole query (a spatial structure), clears it and adds. It stays a subset of the query: an entity that loses one of
- * its components, or is freed, leaves it at once, so it never holds an entity pooled and reused since. Concurrent like query results
+ * its components, or is freed, leaves it at once, so it never holds a freed one. Concurrent like query results
  */
 public class EntityView implements Iterable<Entity> {
 
@@ -43,7 +43,7 @@ public class EntityView implements Iterable<Entity> {
      * Adds an entity, if it matches the view's query
      */
     public void add(Entity entity) {
-        if (Manager.hasAll(entity, query)) entities.add(entity);
+        if (entity.hasAll(query)) entities.add(entity);
     }
 
     /**

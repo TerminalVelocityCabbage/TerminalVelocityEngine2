@@ -6,6 +6,7 @@ import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.FieldMapper;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,12 +68,15 @@ public class Entity implements Poolable {
         if (hasComponent(componentClass)) {
             Log.warn("Tried to add component " + componentClass.getName() + " to entity with id " + getID() + " which already contains it");
         }
-        int index = INDEX.get(componentClass);
-        if (index >= components.length) components = Arrays.copyOf(components, index + 1);
+        return manager.obtainComponent(componentClass, this);
+    }
+
+    //Keeps a component the manager obtained for this entity
+    void setComponent(Component component) {
+        int index = INDEX.get(component.getClass());
+        if (index >= components.length) components = Arrays.copyOf(components, NEXT_INDEX.get()); //fits every type used so far, to grow once
         if (components[index] == null) componentCount++;
-        components[index] = manager.obtainComponent(componentClass, this);
-        manager.updateQueryCache(this, componentClass);
-        return getComponent(componentClass);
+        components[index] = component;
     }
 
     protected void copyFrom(Entity entity) {
@@ -127,36 +131,43 @@ public class Entity implements Poolable {
         return getComponentUnsafe(componentClass) != null;
     }
 
+    //Whether this entity matches a query for componentTypes
+    boolean hasAll(List<Class<? extends Component>> componentTypes) {
+        for (var componentType : componentTypes) if (!hasComponent(componentType)) return false;
+        return true;
+    }
+
     /**
-     * Removes a component from this entity
+     * Removes a component from this entity, or does nothing but log a warning if it doesn't have it
      *
      * @param componentClass The class of the component you wish to remove
      * @param <T> Any class that implements {@link Component}
      */
     public <T extends Component> void removeComponent(Class<T> componentClass) {
-        getComponent(componentClass).setDefaults();
-        manager.componentPool.free(getComponent(componentClass));
-        manager.activeComponents.get(componentClass).remove(this);
-        components[INDEX.get(componentClass)] = null;
-        componentCount--;
-        manager.updateQueryCache(this, componentClass);
+        T component = getComponent(componentClass);
+        if (component == null) return;
+        remove(component);
+        manager.componentPool.free(component);
     }
 
     /**
      * Removes all components from this entity
      */
     public void removeAllComponents() {
-        //if (manager != null)
-        for (int i = 0; i < components.length; i++) {
-            var component = components[i];
+        for (var component : components) {
             if (component == null) continue;
-            //components are obtained from the pool by their exact class, so it is the class they were added under
+            remove(component);
             manager.componentPool.free(component);
-            manager.activeComponents.get(component.getClass()).remove(this);
-            components[i] = null; //before the update, so the entity no longer matches queries over it
-            manager.updateQueryCache(this, component.getClass());
         }
-        componentCount = 0;
+    }
+
+    private void remove(Component component) {
+        //components are obtained from the pool by their exact class, so it is the class they were added under
+        var componentClass = component.getClass();
+        manager.queries.remove(this, componentClass); //first, so they never list this entity without it, see Manager
+        components[INDEX.get(componentClass)] = null;
+        componentCount--;
+        manager.queries.removeFromViews(this, componentClass);
     }
 
     public void setID(UUID uniqueID) {
@@ -199,19 +210,20 @@ public class Entity implements Poolable {
     }
 
     /**
-     * Frees this entity from the manager's pools. This entity should not be used after this method is called.
+     * Frees this entity from its manager, and its components for others to use. This entity should not be used after this method is called.
      */
     public void free() {
         manager.freeEntity(this);
     }
 
     /**
-     * resets this entity to it's empty usable state. This usually occurs when this entity is added back to the
-     * entity pool for later use. It assigns this entity a new uuid and clears all components
+     * resets this entity to its empty usable state, for the manager to give an id once it is used. It keeps its last id until then,
+     * so code still holding it can find that it isn't active anymore
      */
     @Override
     public void setDefaults() {
-        uniqueID = UUID.randomUUID();
+        persistent = false;
+        template = null;
     }
 
     @Override

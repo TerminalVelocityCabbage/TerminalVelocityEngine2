@@ -14,10 +14,10 @@ import java.util.Set;
 public class AnimationControllerComponent implements Component {
 
     private Identifier controllerIdentifier;
-    private final Map<String, AnimationState> animationStates = new HashMap<>();
+    private final transient Map<String, AnimationState> animationStates = new HashMap<>();
     private final Set<String> activeTriggers = new HashSet<>();
-    private Matrix4f[] boneMatrices; // reused by getBoneMatrices, so posing allocates nothing per frame
-    private Model posedModel; // the model boneMatrices were last posed for, null when they must be posed again
+    private transient Matrix4f[] boneMatrices; // reused by getBoneMatrices, so posing allocates nothing per frame
+    private transient Model posedModel; // the model boneMatrices were last posed for, null when they must be posed again
     // frames between AnimationSystem updates, 0 to pause (e.g. while unseen); time passes on meanwhile and is applied at the next one
     private int updateInterval = 1;
     private double lastUpdateMillis = Double.NaN; // AnimationSystem's clock at the last update, NaN before the first

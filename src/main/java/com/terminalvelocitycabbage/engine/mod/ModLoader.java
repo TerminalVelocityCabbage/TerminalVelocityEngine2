@@ -29,11 +29,6 @@ import java.util.jar.JarFile;
 
 public class ModLoader {
 
-    //Arbitrary number, not sure how many mods players will have in practice, but since the sorting algorithm used
-    //for mod priority is pretty much linear this technically caps the mod count to this number in a way.
-    //TODO replace this with a more clever way to detect circular dependencies larger than direct circ deps.
-    public static final int MAX_SORT_ITERATIONS = 10000;
-
     //A mod's jar and what its mod-info.toml says
     record ModJar(JarFile file, ModInfo info) {}
 
@@ -104,13 +99,6 @@ public class ModLoader {
             }
         }
 
-        // Loop through all mods and check for dependencies
-        // If a dep is requested check that it has been found in the list of mod files; crash if not
-        // If the dep is found check that it does not rely on the mod which depends on it; crash if yes
-        // If the dep is found and there is no circ deps add it to a list of dependencies and increment it's priority by one
-        // Loop through all optional dependencies and add them to the list with priority 1 also
-        // Recursively loop through the list of above dependencies incrementing dependencies of dependencies until the root is found.
-
         //Search for missing dependencies and crash if any are missing or outdated
         Toggle allDependenciesFound = new Toggle(true);
         unsortedMods.values().forEach(mod -> {
@@ -141,56 +129,36 @@ public class ModLoader {
     }
 
     /**
-     * Sort mods until they are in dependency order. This sort works by iterating through a copy of the unsorted list
-     * and moving dependency mods to the front until all mods that other mods depend on are located before the mods
-     * that depend on them.
-     * @param unsortedMods The list of mods to sort through
-     * @return A linked list of
+     * Orders mods so that each comes after those it depends on, including optional ones that are there
+     * @param mods The mods to sort, by namespace
+     * @return The sorted mods
      */
-    private static List<Mod> sortModsByDependency(Map<String, Mod> unsortedMods) {
+    private static List<Mod> sortModsByDependency(Map<String, Mod> mods) {
+        Set<Mod> sorted = new LinkedHashSet<>();
+        mods.values().forEach(mod -> addAfterDependencies(mod, mods, sorted, new ArrayList<>()));
+        return List.copyOf(sorted);
+    }
 
-        LinkedList<Mod> sortedMods = new LinkedList<>(unsortedMods.values());
-        List<Mod> modsToMoveToFrontOfList = new ArrayList<>();
-
-        int numSortingIterations = 0;
-
-        while (true) {
-            if (numSortingIterations >= MAX_SORT_ITERATIONS) {
-                Log.crash("Crash whilst sorting mods by dependencies",
-                        new RuntimeException("Could not complete sorting mods by dependencies. This usually happens when " +
-                                "there is an undetected circular dependency in your mods. For example if: " +
-                                "Mod A depends on Mod B depends on Mod C depends on Mod A again. TVE does its best to " +
-                                "detect circular dependencies but can only detect direct circ deps like A depends on " +
-                                "B depends on A."));
-            }
-            modsToMoveToFrontOfList.clear();
-            for (int i = 0; i < unsortedMods.size(); i++) {
-                //Det all of the dependencies of this mod
-                for (Pair<String, Version> stringVersionPair : sortedMods.get(i).getModInfo().getAllDependencies()) {
-                    //Since some dependencies are optional we can skip it if it does not exist on the registry since
-                    //Required dependencies have been validated by now
-                    if (unsortedMods.containsKey(stringVersionPair.getValue0())) {
-                        Mod dependency = unsortedMods.get(stringVersionPair.getValue0());
-                        //If the index of the dependency is greater than the index of this mod in the sorted list
-                        //That means that it would be registered too late, move it to the front of the list.
-                        if (sortedMods.indexOf(dependency) > i) {
-                            modsToMoveToFrontOfList.add(dependency);
-                        }
-                    }
-                }
-            }
-            //If the list of mods to be moved is empty that means that we did not find any mods that are out of order
-            if (modsToMoveToFrontOfList.isEmpty()) return sortedMods;
-            //If we did find some mods that are too late in the list, move them to the front
-            sortedMods.removeAll(modsToMoveToFrontOfList);
-            modsToMoveToFrontOfList.forEach(sortedMods::addFirst);
-            //Increment the number of sorting iterations in case we get to a larger than detectable circular dependency
-            numSortingIterations++;
+    //path holds the mods that led here, each depending on the next, so meeting one of them again means that they form a circle
+    private static void addAfterDependencies(Mod mod, Map<String, Mod> mods, Set<Mod> sorted, List<String> path) {
+        if (sorted.contains(mod)) return;
+        String namespace = mod.getModInfo().getNamespace();
+        int start = path.indexOf(namespace);
+        path.add(namespace);
+        if (start >= 0) {
+            Log.crash("Mods depend on each other", new RuntimeException("These mods depend on each other in a circle, so none of them can load before the rest: "
+                    + String.join(" -> ", path.subList(start, path.size())) + ". One of them has to stop depending on the next, in the [dependencies] of its mod-info.toml."));
         }
+        for (Pair<String, Version> dependency : mod.getModInfo().getAllDependencies()) {
+            //Only an optional one can be missing, the others were checked before
+            if (mods.containsKey(dependency.getValue0())) addAfterDependencies(mods.get(dependency.getValue0()), mods, sorted, path);
+        }
+        path.removeLast();
+        sorted.add(mod);
     }
 
     /**
-     * This is a recursive function that checks all dependencies of this mod and it's dependencies
+     * Checks that the mods this one requires are there, and new enough
      * @param mod The mod whose dependencies we are checking
      * @param foundMods The list of mods that this ModManager found in the mods folder
      * @param allDependenciesFound A toggle (true/false) that we disable if a missing or mismatch dep is found, so we can
@@ -211,18 +179,6 @@ public class ModLoader {
                     //Let the user know that they have an outdated dependency
                     allDependenciesFound.disable();
                     Log.error(mod.getModInfo().getNamespace() + ":" + mod.getModInfo().getVersion() + " requires dependency: " + dep.getValue0() + ":" + dep.getValue1() + " outdated version provided: " + foundDep.getModInfo().getVersion());
-                } else {
-                    //Make sure that this dependency is not circular
-                    foundDep.getModInfo().getAllDependencies().forEach(stringVersionPair -> {
-                        if (stringVersionPair.getValue0().equals(mod.getModInfo().getNamespace())) {
-                            //TODO determine if this should remain a hard crash or just be a warning to the users
-                            allDependenciesFound.disable();
-                            Log.error("Circular Dependency found: " + foundDep.getModInfo().getNamespace() + " and " + mod.getModInfo().getNamespace() + " depend on one another.",
-                                    "This is not allowed for the sake of maintaining defined behavior. Dependencies are always registered first so that their code is executed first in the dependency tree.");
-                        }
-                    });
-                    //If the requested dependency is found and is up-to-date and has no circular deps check its dependencies too.
-                    checkModForDependencies(foundDep, foundMods, allDependenciesFound);
                 }
             } else {
                 //Let the user know that the dependency was not found at all in this mods folder

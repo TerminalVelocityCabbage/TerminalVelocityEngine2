@@ -56,14 +56,13 @@ public class SpatialIndexTest {
     }
 
     @Test
-    void skipsEntitiesAnotherThreadIsStillBuilding() {
-        //what a rebuild sees halfway through addComponent: listed as having a position, which isn't attached yet
-        var building = manager.createEntity();
-        manager.obtainComponent(PositionComponent.class, building);
-        var built = at(0, 0, 0);
+    void skipsEntitiesAnotherThreadJustChanged() {
+        //what a rebuild sees when it finds an entity right before another thread removes its position: listed, but without one
+        manager.queries.add(manager.createEntity(), PositionComponent.class);
+        var unchanged = at(0, 0, 0);
         manager.updateSpatialIndex();
 
-        assertEquals(Set.of(built), within(0, 0, 0, 1));
+        assertEquals(Set.of(unchanged), within(0, 0, 0, 1));
     }
 
     @Test

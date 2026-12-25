@@ -442,7 +442,7 @@ public class UI {
 
     public enum LayoutDirection {
         LEFT_TO_RIGHT("ltr"),
-        RIGHT_TO_LEFT("trl"),
+        RIGHT_TO_LEFT("rtl"),
         TOP_TO_BOTTOM("ttb"),
         BOTTOM_TO_TOP("btt");
 
@@ -492,8 +492,8 @@ public class UI {
 
         public static TextAlignment fromProp(String prop) {
             return switch (prop.toLowerCase(Locale.ROOT)) {
-                case "text-center" -> CENTER;
-                case "text-right" -> RIGHT;
+                case "center" -> CENTER;
+                case "right" -> RIGHT;
                 default -> LEFT;
             };
         }
@@ -506,8 +506,8 @@ public class UI {
 
         public static TextWrapMode fromProp(String prop) {
             return switch (prop.toLowerCase(Locale.ROOT)) {
-                case "text-wrap-words" -> WORDS;
-                case "text-wrap-newlines" -> NEWLINES;
+                case "words" -> WORDS;
+                case "newlines" -> NEWLINES;
                 default -> NONE;
             };
         }

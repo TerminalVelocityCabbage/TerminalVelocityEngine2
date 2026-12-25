@@ -23,7 +23,7 @@ final class SpatialIndex {
         Map<Long, List<Entity>> cells = new HashMap<>();
         for (var entity : manager.getEntitiesWith(PositionComponent.class)) {
             var component = entity.getComponentUnsafe(PositionComponent.class);
-            if (component == null) continue; //Another thread is still adding it: indexed at the next rebuild
+            if (component == null) continue; //Another thread just removed it
             var position = component.getPosition();
             cells.computeIfAbsent(key(cell(position.x), cell(position.y), cell(position.z)), _ -> new ArrayList<>()).add(entity);
         }

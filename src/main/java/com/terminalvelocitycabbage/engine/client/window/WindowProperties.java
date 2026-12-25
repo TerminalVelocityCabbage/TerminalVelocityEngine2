@@ -12,12 +12,10 @@ public class WindowProperties {
 
     private int width;
     private int height;
-    private int lastWidth;
-    private int lastHeight;
     private String title;
     private boolean focused;
     private boolean mousedOver;
-    private boolean resized;
+    private boolean resized = true; //so the first frame sets its viewport and projections up, whatever size the window opened at
     private boolean vsync = true;
 
     Identifier initialScene;
@@ -124,10 +122,8 @@ public class WindowProperties {
      * @param height the height of this window
      */
     public void resize(int width, int height) {
-        if (width != lastWidth || height != lastHeight) {
+        if (width != this.width || height != this.height) {
             this.resized = true;
-            this.lastWidth = this.width;
-            this.lastHeight = this.height;
             this.width = width;
             this.height = height;
         }

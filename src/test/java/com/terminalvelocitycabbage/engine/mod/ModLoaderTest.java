@@ -27,8 +27,12 @@ class ModLoaderTest {
     private List<ModLoader.ModJar> found;
     private URLClassLoader classes;
 
-    //Compiles a mod of one class, whose constructor counts how often it ran, to a jar
     private void jar(String namespace, String dependencies, String entrypoints) throws IOException {
+        jar(namespace, dependencies, "", entrypoints);
+    }
+
+    //Compiles a mod of one class, whose constructor counts how often it ran, to a jar
+    private void jar(String namespace, String dependencies, String optionalDependencies, String entrypoints) throws IOException {
         var folder = Files.createDirectories(directory.resolve(namespace));
         var source = folder.resolve("Entry.java");
         Files.writeString(source, """
@@ -55,9 +59,9 @@ class ModLoaderTest {
                     contributors = []
                     [dependencies]
                     required = [%s]
-                    optional = []
+                    optional = [%s]
                     %s
-                    """.formatted(namespace, dependencies, entrypoints).getBytes());
+                    """.formatted(namespace, dependencies, optionalDependencies, entrypoints).getBytes());
             jar.putNextEntry(new JarEntry(namespace + "/Entry.class"));
             jar.write(Files.readAllBytes(folder.resolve(namespace).resolve("Entry.class")));
         }
@@ -80,6 +84,63 @@ class ModLoaderTest {
         var registry = new Registry<Mod>();
         ModLoader.loadAndRegisterMods(found, classes, new EventBus(), new GameFileSystem(), side, registry);
         return registry;
+    }
+
+    private void server(String namespace, String dependencies, String optionalDependencies) throws IOException {
+        jar(namespace, dependencies, optionalDependencies, "[entrypoints]\nserver = \"" + namespace + ".Entry\"");
+    }
+
+    //What the loader says is wrong with the mods
+    private String mistake() {
+        find();
+        return assertThrows(RuntimeException.class, () -> load(Side.SERVER)).getCause().getMessage();
+    }
+
+    @Test
+    void loadsDependenciesFirst() throws IOException {
+        server("a", "\"b:1.0.0\"", "\"missing:1.0.0\"");
+        server("b", "\"d:1.0.0\"", "\"c:1.0.0\"");
+        server("c", "\"d:0.9.0\"", "");
+        server("d", "", "");
+        find();
+        assertEquals(List.of("d", "c", "b", "a"), load(Side.SERVER).getRegistryContents().values().stream().map(mod -> mod.getModInfo().getNamespace()).toList());
+    }
+
+    @Test
+    void namesModsThatDependOnEachOther() throws IOException {
+        server("a", "\"b:1.0.0\"", "");
+        server("b", "\"c:1.0.0\"", "");
+        server("c", "\"a:1.0.0\"", "");
+        server("outside", "\"a:1.0.0\"", "");
+        var mistake = mistake();
+        for (var link : List.of("a -> b", "b -> c", "c -> a")) assertTrue(mistake.contains(link), mistake);
+        assertFalse(mistake.contains("outside"), mistake);
+    }
+
+    //however it closes the circle, neither can go first
+    @Test
+    void optionalDependenciesCannotCloseACircle() throws IOException {
+        server("a", "", "\"b:1.0.0\"");
+        server("b", "", "\"a:1.0.0\"");
+        assertTrue(mistake().contains("a -> b"));
+    }
+
+    @Test
+    void refusesMissingAndOutdatedDependencies() throws IOException {
+        server("a", "\"missing:1.0.0\"", "");
+        assertTrue(mistake().contains("dependency errors"));
+        close();
+        server("a", "\"b:1.0.1\"", "");
+        server("b", "", "");
+        assertTrue(mistake().contains("dependency errors"));
+    }
+
+    @Test
+    void refusesTwoModsWithOneNamespace() throws IOException {
+        server("a", "", "");
+        Files.copy(directory.resolve("mods/a.jar"), directory.resolve("mods/again.jar"));
+        var mistake = mistake();
+        assertTrue(mistake.contains("a.jar") && mistake.contains("again.jar"), mistake);
     }
 
     @Test
