@@ -1,6 +1,7 @@
 package com.terminalvelocitycabbage.engine;
 
 import com.terminalvelocitycabbage.engine.client.scene.Scene;
+import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
 import com.terminalvelocitycabbage.tvevents.EventBus;
 import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
@@ -45,6 +46,7 @@ public abstract class MainEntrypoint extends Entrypoint {
 
     public MainEntrypoint(String namespace, int ticksPerSecond) {
         super(namespace);
+        Thread.setDefaultUncaughtExceptionHandler(Log::uncaught); //Java only prints them, which a program without a console loses
         this.eventBus = new EventBus();
         tickManager = new TickManager(ticksPerSecond);
         manager = new Manager();
