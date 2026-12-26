@@ -131,7 +131,9 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         declareUI();
         context.closeElement(); // Close the window root
         
-        // 2. Layout
+        // 2. Layout, once text is measured at the size on screen it is rasterized at, as its widths round differently at each scale
+        long nvg = ClientBase.getInstance().getNvgContext();
+        nvgBeginFrame(nvg, width, height, scale);
         UILayoutEngine layoutEngine = new UILayoutEngine(this);
         layoutEngine.runLayout(context.getRootElement(), width, height);
         
@@ -144,10 +146,7 @@ public abstract class UIRenderNode extends RenderNode implements UILayoutEngine.
         visibleBoxes = visible;
 
         // 4. Render
-        long nvg = ClientBase.getInstance().getNvgContext();
-
         updateSelection(nvg, context);
-        nvgBeginFrame(nvg, width, height, scale); // text is rasterized at its size on screen
         renderElement(nvg, context.getRootElement());
         nvgEndFrame(nvg);
 
