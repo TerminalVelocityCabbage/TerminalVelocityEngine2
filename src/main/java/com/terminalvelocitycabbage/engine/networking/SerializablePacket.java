@@ -16,6 +16,14 @@ public abstract class SerializablePacket {
      */
     public abstract void write(PacketOutput out) throws IOException;
 
+    /**
+     * @return whether a server sends it before everything waiting that isn't urgent, such as a world's terrain. Only for packets that
+     * mean the same without those: one about a thing has to stay behind the packet that brings it. Urgent ones keep their order
+     */
+    public boolean isUrgent() {
+        return false;
+    }
+
     public abstract void interpretReceivedByClient(Client client);
 
     public abstract void interpretReceivedByServer(Server server, Client clientSender);

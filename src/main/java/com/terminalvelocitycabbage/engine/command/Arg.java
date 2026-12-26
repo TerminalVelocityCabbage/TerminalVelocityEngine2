@@ -45,7 +45,14 @@ public final class Arg<T> {
     }
 
     public static Arg<Float> decimal(String name) {
-        return of(name, Float::parseFloat);
+        return of(name, Arg::finite);
+    }
+
+    // Java also reads NaN and Infinity as floats, and too large a number as the latter, which no command expects
+    private static float finite(String token) {
+        float number = Float.parseFloat(token);
+        if (!Float.isFinite(number)) throw new NumberFormatException(token);
+        return number;
     }
 
     // One of the given words, matched ignoring case, which are also its suggestions
@@ -89,7 +96,7 @@ public final class Arg<T> {
         return of(name, token -> {
             var parts = token.split(",");
             if (parts.length != 3) throw new CommandException("Invalid " + name + ": " + token + " (expected x,y,z)");
-            return new Vector3f(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), Float.parseFloat(parts[2]));
+            return new Vector3f(finite(parts[0]), finite(parts[1]), finite(parts[2]));
         });
     }
 

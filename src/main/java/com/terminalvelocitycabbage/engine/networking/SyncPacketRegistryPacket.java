@@ -31,8 +31,8 @@ public class SyncPacketRegistryPacket extends SerializablePacket {
 
     @Override
     public void interpretReceivedByServer(Server server, Client client) {
-        var registry = ServerBase.getInstance().getPacketRegistry();
-        registry.pack(new SyncPacketRegistryPacket(registry.getIdentifiers())).queueAndFlush(client);
+        var side = ServerBase.getInstance();
+        side.sendPacket(client, new SyncPacketRegistryPacket(side.getPacketRegistry().getIdentifiers()));
     }
 
     @Override

@@ -1,16 +1,21 @@
 package com.terminalvelocitycabbage.engine.server;
 
+import com.github.simplenet.Client;
 import com.github.simplenet.Server;
 import com.terminalvelocitycabbage.engine.MainEntrypoint;
 import com.terminalvelocitycabbage.engine.command.CommandDispatcher;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.mod.ModLoader;
 import com.terminalvelocitycabbage.engine.networking.NetworkedSide;
+import com.terminalvelocitycabbage.engine.networking.SendQueue;
+import com.terminalvelocitycabbage.engine.networking.SerializablePacket;
 import com.terminalvelocitycabbage.engine.networking.Side;
 import com.terminalvelocitycabbage.templates.events.*;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.LockSupport;
 
 public abstract class ServerBase extends MainEntrypoint implements NetworkedSide {
@@ -26,6 +31,8 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
     private String address;
     private int port;
     private boolean bound;
+    //What waits to be sent to each connected client
+    private final Map<Client, SendQueue> sendQueues = new ConcurrentHashMap<>();
 
     //Commands run by this server, registered through CommandRegistrationEvent
     private final CommandDispatcher commandDispatcher = new CommandDispatcher();
@@ -75,7 +82,15 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
 
         server = new Server();
 
-        server.onConnect(client -> getPacketRegistry().listen(client, Side.SERVER, getMaxPacketBytes(), packet -> packet.interpretReceivedByServer(server, client)));
+        server.onConnect(client -> {
+            var queue = new SendQueue(client, getPacketRegistry());
+            sendQueues.put(client, queue); //before anything it sends could be answered
+            client.postDisconnect(() -> {
+                sendQueues.remove(client);
+                queue.close();
+            });
+            getPacketRegistry().listen(client, Side.SERVER, getMaxPacketBytes(), packet -> packet.interpretReceivedByServer(server, client));
+        });
 
         //The side-agnostic registrations, in ClientBase's order, so common game code registers the same way on both sides
         eventBus.publish(new ResourceCategoryRegistrationEvent(fileSystem.getResourceCategoryRegistry())).now();
@@ -136,6 +151,16 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         if (bound) server.close();
         modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().destroy());
         super.destroy(); //shuts the scheduler's pools down, so their threads don't keep the JVM alive
+    }
+
+    /**
+     * Sends a packet to a client, from any thread, after those sent to it before unless it is urgent ({@link SerializablePacket#isUrgent}).
+     * It is written later, on another thread, so it mustn't change anymore. Does nothing if the client disconnected or doesn't know that
+     * kind of packet, as when it lacks the mod it is from
+     */
+    public void sendPacket(Client client, SerializablePacket packet) {
+        var queue = sendQueues.get(client);
+        if (queue != null) queue.send(packet);
     }
 
     /**

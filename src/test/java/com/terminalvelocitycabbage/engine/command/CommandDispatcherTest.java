@@ -52,6 +52,15 @@ class CommandDispatcherTest {
     }
 
     @Test
+    void refusesNumbersThatArentFinite() {
+        dispatcher.register(Command.builder("speed").argument(Arg.decimal("amount")).executor(ctx -> ran.add("" + ctx.get("amount", Float.class))).build());
+        for (var line : List.of("speed NaN", "speed -Infinity", "speed 1e99", "tp bob 1,NaN,3")) dispatcher.execute(line, replies::add);
+        dispatcher.execute("speed 1.5", replies::add);
+        assertEquals(List.of("1.5"), ran);
+        assertTrue(replies.contains("Invalid amount: NaN"), replies::toString);
+    }
+
+    @Test
     void tellsApartContentOfTheSameName() {
         var animals = new Registry<String>();
         dispatcher.register(Command.builder("spawn").argument(Arg.registered("animal", () -> animals, animal -> !animal.equals("rock")))
