@@ -2,9 +2,9 @@ package com.terminalvelocitycabbage.templates.ecs.systems;
 
 import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.AnimationControllerManager;
+import com.terminalvelocitycabbage.engine.client.renderer.model.formats.AnimationLibrary;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimation;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationController;
-import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationEvaluator;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
 import com.terminalvelocitycabbage.engine.ecs.System;
 import com.terminalvelocitycabbage.engine.util.Easing;
@@ -12,16 +12,29 @@ import com.terminalvelocitycabbage.templates.ecs.components.AnimationControllerC
 
 public class AnimationSystem extends System {
 
+    private AnimationLibrary library; // null for the client's
     // each animation's base target influence, in the order of its controller's animations; reused so updates allocate nothing per entity
     private float[] baseTargets = new float[0];
     private int frame; // counts updates, to spread entities updated every few frames evenly over them
     private double clock; // total frame time, in milliseconds, that each entity's update measures its time since the last from
+
+    // What to play, for a side other than the client
+    public AnimationSystem setLibrary(AnimationLibrary library) {
+        this.library = library;
+        return this;
+    }
+
+    // As AnimationControllerComponent.takePendingTime takes it
+    public double getClock() {
+        return clock;
+    }
 
     // Narrowable (see System.narrowTo): an entity outside the view isn't visited, and its next update applies all the time since
     @Override
     public void update(Manager manager, float frameTime) {
         frame++;
         clock += frameTime;
+        var library = this.library == null ? ClientBase.getInstance().getAnimationLibrary() : this.library;
         forEachWith(manager, entity -> {
             AnimationControllerComponent component = entity.getComponent(AnimationControllerComponent.class);
             if (component.getControllerIdentifier() == null) return;
@@ -31,10 +44,10 @@ public class AnimationSystem extends System {
             if (interval <= 0 || Math.floorMod(frame + java.lang.System.identityHashCode(component), interval) != 0) return;
             float deltaTime = component.takePendingTime(clock);
 
-            TVAnimationController controller = ClientBase.getInstance().getTvAnimationControllerRegistry().get(component.getControllerIdentifier());
+            TVAnimationController controller = library.controllers().get(component.getControllerIdentifier());
             if (controller == null) return;
 
-            AnimationControllerManager animManager = ClientBase.getInstance().getAnimationControllerManager();
+            AnimationControllerManager animManager = library.manager();
             animManager.setCurrentEntity(entity);
 
             // 1. Evaluate base target influence for each animation and find max override priority
@@ -55,7 +68,7 @@ public class AnimationSystem extends System {
                     } else if (state != null) {
                         baseTarget = state.getTargetInfluence();
                         if (anim.postAction().isPresent() && anim.postAction().get().equals("reset")) {
-                            TVAnimation tvAnim = TVAnimationEvaluator.animation(anim.animation());
+                            TVAnimation tvAnim = library.animation(anim.animation());
                             if (tvAnim != null && !tvAnim.metadata().looping() && state.getCurrentTime() >= tvAnim.metadata().duration()) {
                                 baseTarget = 0.0f;
                             }
@@ -84,13 +97,14 @@ public class AnimationSystem extends System {
             index = 0; // the same map iterated again, unmodified, so in the same order
             for (TVAnimationController.TVAnimationControllerAnimation anim : controller.animations().values()) {
                 AnimationControllerComponent.AnimationState state = component.getAnimationStates().computeIfAbsent(anim.animation(), k -> new AnimationControllerComponent.AnimationState());
+                if (state.getAnimation() == null) state.setAnimation(library.animation(anim.animation()));
                 float nextTarget = baseTargets[index++];
 
                 // Handle progress (overrides time)
                 boolean isProgressControlled = anim.progress().isPresent();
                 if (isProgressControlled) {
                     float progress = (float) anim.progress().get().evaluate();
-                    TVAnimation tvAnim = TVAnimationEvaluator.animation(anim.animation());
+                    TVAnimation tvAnim = library.animation(anim.animation());
                     if (tvAnim != null) {
                         float duration = tvAnim.metadata().duration();
                         state.setCurrentTime(progress * duration);

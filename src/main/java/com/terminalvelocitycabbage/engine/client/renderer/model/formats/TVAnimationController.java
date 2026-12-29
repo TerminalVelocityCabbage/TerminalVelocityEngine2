@@ -4,6 +4,7 @@ import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlFormat;
 import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
@@ -20,7 +21,12 @@ public record TVAnimationController(
 ) {
 
     public static TVAnimationController of(Identifier controllerResource, AnimationControllerManager animationControllerManager) {
-        Resource resource = ClientBase.getInstance().getFileSystem().getResource(ResourceCategory.ANIMATION_CONTROLLER, controllerResource);
+        return of(ClientBase.getInstance().getFileSystem(), controllerResource, animationControllerManager);
+    }
+
+    // From files, which need not be the client's
+    public static TVAnimationController of(GameFileSystem files, Identifier controllerResource, AnimationControllerManager animationControllerManager) {
+        Resource resource = files.getResource(ResourceCategory.ANIMATION_CONTROLLER, controllerResource);
         if (resource == null) {
             Log.crash("Could not find animation controller resource: " + controllerResource);
             return null;

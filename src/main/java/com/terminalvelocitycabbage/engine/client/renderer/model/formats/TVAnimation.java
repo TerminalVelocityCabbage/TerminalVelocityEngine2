@@ -5,6 +5,7 @@ import com.electronwill.nightconfig.toml.TomlFormat;
 import com.github.zafarkhaja.semver.Version;
 import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
@@ -20,7 +21,12 @@ public record TVAnimation(
 ) {
 
     public static TVAnimation of(Identifier animationResource) {
-        Resource resource = ClientBase.getInstance().getFileSystem().getResource(ResourceCategory.ANIMATION, animationResource);
+        return of(ClientBase.getInstance().getFileSystem(), animationResource);
+    }
+
+    // From files, which need not be the client's
+    public static TVAnimation of(GameFileSystem files, Identifier animationResource) {
+        Resource resource = files.getResource(ResourceCategory.ANIMATION, animationResource);
         if (resource == null) {
             Log.crash("Could not find animation resource: " + animationResource);
             return null;

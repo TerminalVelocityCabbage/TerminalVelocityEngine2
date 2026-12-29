@@ -8,6 +8,7 @@ import com.terminalvelocitycabbage.engine.client.renderer.model.MeshTexturePair;
 import com.terminalvelocitycabbage.engine.client.renderer.model.ModelConfig;
 import com.terminalvelocitycabbage.engine.client.renderer.model.Skeleton;
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
@@ -106,9 +107,14 @@ public record TVModel(
     }
 
     public static TVModel of(Identifier modelResource) {
+        return of(ClientBase.getInstance().getFileSystem(), modelResource);
+    }
+
+    // From the files of either side, as a server can read a model's shape too
+    public static TVModel of(GameFileSystem files, Identifier modelResource) {
 
         // Resource
-        Resource resource = ClientBase.getInstance().getFileSystem().getResource(ResourceCategory.MODEL, modelResource);
+        Resource resource = files.getResource(ResourceCategory.MODEL, modelResource);
         if (resource == null) {
             Log.crash("Could not find model resource: " + modelResource);
             return null;

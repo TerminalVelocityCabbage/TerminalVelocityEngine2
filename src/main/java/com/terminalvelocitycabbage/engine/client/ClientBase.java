@@ -11,6 +11,7 @@ import com.terminalvelocitycabbage.engine.client.renderer.model.Mesh;
 import com.terminalvelocitycabbage.engine.client.renderer.model.Model;
 import com.terminalvelocitycabbage.engine.client.renderer.model.ModelConfig;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.AnimationControllerManager;
+import com.terminalvelocitycabbage.engine.client.renderer.model.formats.AnimationLibrary;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimation;
 import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVAnimationController;
 import com.terminalvelocitycabbage.engine.client.sound.SoundDeviceManager;
@@ -54,6 +55,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     protected final Registry<ModelConfig> modelConfigRegistry;
     protected final Registry<Model> modelRegistry;
     protected final AnimationControllerManager animationControllerManager;
+    protected final AnimationLibrary animationLibrary; // the three above
     protected TextureCache textureCache;
 
     //Networking stuff
@@ -89,6 +91,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         modelConfigRegistry = new Registry<>();
         modelRegistry = new Registry<>();
         animationControllerManager = new AnimationControllerManager();
+        animationLibrary = new AnimationLibrary(tvAnimationRegistry, tvAnimationControllerRegistry, animationControllerManager);
         client = new Client();
     }
 
@@ -142,7 +145,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         eventBus.publish(new RendererRegistrationEvent(renderGraphRegistry)).now();
         eventBus.publish(new FontRegistrationEvent(fontRegistry)).now();
         eventBus.publish(new SceneRegistrationEvent(sceneRegistry, fileSystem, routineRegistry)).now();
-        eventBus.publish(new AnimationConfigurationEvent(tvAnimationRegistry, tvAnimationControllerRegistry, animationControllerManager)).now();
+        eventBus.publish(new AnimationConfigurationEvent(animationLibrary, fileSystem)).now();
         eventBus.publish(new MeshRegistrationEvent(meshRegistry)).now();
         eventBus.publish(new ModelConfigRegistrationEvent(modelConfigRegistry, meshRegistry)).now();
         soundDeviceManager.init();
@@ -314,6 +317,11 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     public Registry<ModelConfig> getModelConfigRegistry() {
         return modelConfigRegistry;
+    }
+
+    // What AnimationSystem plays on the client
+    public AnimationLibrary getAnimationLibrary() {
+        return animationLibrary;
     }
 
     public AnimationControllerManager getAnimationControllerManager() {

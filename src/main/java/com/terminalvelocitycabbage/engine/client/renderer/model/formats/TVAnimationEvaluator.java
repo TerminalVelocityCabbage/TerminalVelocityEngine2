@@ -1,8 +1,6 @@
 package com.terminalvelocitycabbage.engine.client.renderer.model.formats;
 
-import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.client.renderer.model.Skeleton;
-import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.Easing;
 import com.terminalvelocitycabbage.templates.ecs.components.AnimationControllerComponent;
 import org.joml.Matrix4f;
@@ -11,17 +9,8 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class TVAnimationEvaluator {
-
-    // Animation names as controllers and states hold them, parsed once: evaluation looks one up per animation per entity per frame
-    private static final Map<String, Identifier> ANIMATION_IDENTIFIERS = new ConcurrentHashMap<>();
-
-    // The registered animation named as a controller names it, or null
-    public static TVAnimation animation(String name) {
-        return ClientBase.getInstance().getTvAnimationRegistry().get(ANIMATION_IDENTIFIERS.computeIfAbsent(name, n -> Identifier.fromString(n, "animation")));
-    }
 
     public static Matrix4f[] evaluate(TVAnimation animation, float time, Skeleton skeleton) {
         Matrix4f[] boneMatrices = new Matrix4f[skeleton.bones().size()];
@@ -78,11 +67,10 @@ public class TVAnimationEvaluator {
     // Poses skeleton for component's animation states into boneMatrices (one matrix per bone, overwritten) and returns it
     public static Matrix4f[] evaluate(AnimationControllerComponent component, Skeleton skeleton, Matrix4f[] boneMatrices) {
         var playing = new ArrayList<Playing>();
-        for (var stateEntry : component.getAnimationStates().entrySet()) {
-            var state = stateEntry.getValue();
+        for (var state : component.getAnimationStates().values()) {
             if (state.getInfluence() <= 0) continue;
 
-            TVAnimation animation = animation(stateEntry.getKey());
+            TVAnimation animation = state.getAnimation();
             if (animation == null) continue;
             TVAnimation.TVAnimationLayer defaultLayer = animation.layers().get("default");
             if (defaultLayer == null) continue;
