@@ -9,6 +9,7 @@ import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -51,19 +52,33 @@ final class EntitySerializer {
     Entity read(Manager manager, DataInput in) throws IOException {
         var id = new UUID(in.readLong(), in.readLong());
         var template = in.readBoolean() ? Identifier.fromString(in.readUTF()) : null;
-        var entity = manager.getEntityWithID(id);
-        if (entity == null) {
-            entity = template != null && manager.hasEntityTemplate(template) ? manager.createEntityFromTemplate(template, id) : manager.createEntity(id);
-            entity.template = template; //kept even when unregistered here, so writing it again doesn't lose it
-        }
-        for (int i = in.readInt(); i > 0; i--) {
+        int count = in.readInt();
+        Map<Class<? extends SerializableComponent>, byte[]> components = new LinkedHashMap<>();
+        for (int i = 0; i < count; i++) {
             var type = types.get(Identifier.fromString(in.readUTF()));
             var bytes = new byte[in.readInt()];
             in.readFully(bytes);
-            if (type == null) continue;
-            var component = entity.hasComponent(type) ? entity.getComponentUnsafe(type) : entity.addComponent(type);
-            component.read(new DataInputStream(new ByteArrayInputStream(bytes)));
+            if (type != null) components.put(type, bytes);
         }
-        return entity;
+        var active = manager.getEntityWithID(id);
+        if (active != null) {
+            fill(active, components);
+            return active;
+        }
+        return manager.createEntity(id, template != null && manager.hasEntityTemplate(template) ? template : null, entity -> {
+            entity.template = template; //kept even when unregistered here, so writing it again doesn't lose it
+            fill(entity, components);
+        });
+    }
+
+    private static void fill(Entity entity, Map<Class<? extends SerializableComponent>, byte[]> components) {
+        components.forEach((type, bytes) -> {
+            var component = entity.hasComponent(type) ? entity.getComponentUnsafe(type) : entity.addComponent(type);
+            try {
+                component.read(new DataInputStream(new ByteArrayInputStream(bytes)));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 }

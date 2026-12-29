@@ -35,6 +35,8 @@ public class Entity implements Poolable {
     private int componentCount;
     //Whether this entity is persistent or not
     boolean persistent;
+    //Whether queries may list this entity: false while the manager builds it, see Manager#createEntity
+    boolean listed = true;
     //The template this entity was created from, or null, written with it so a reader rebuilds it from the same one
     Identifier template;
 
@@ -129,6 +131,12 @@ public class Entity implements Poolable {
      */
     public <T extends Component> boolean hasComponent(Class<T> componentClass) {
         return getComponentUnsafe(componentClass) != null;
+    }
+
+    //Lists this entity, now complete, in every query it matches
+    void list() {
+        listed = true;
+        for (var component : components) if (component != null) manager.queries.add(this, component.getClass());
     }
 
     //Whether this entity matches a query for componentTypes

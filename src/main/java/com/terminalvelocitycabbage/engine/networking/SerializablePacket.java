@@ -18,10 +18,19 @@ public abstract class SerializablePacket {
 
     /**
      * @return whether a server sends it before everything waiting that isn't urgent, such as a world's terrain. Only for packets that
-     * mean the same without those: one about a thing has to stay behind the packet that brings it. Urgent ones keep their order
+     * mean the same without those: one about a thing has to stay behind the packet that brings it, see {@link #getOrderKey}.
+     * Urgent ones keep their order
      */
     public boolean isUrgent() {
         return false;
+    }
+
+    /**
+     * @return what this packet is about, or null. An urgent one stays behind those waiting with an equal key, urgent or not: a change to
+     * a thing passes everything but the packet that brings the thing itself
+     */
+    public Object getOrderKey() {
+        return null;
     }
 
     public abstract void interpretReceivedByClient(Client client);

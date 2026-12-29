@@ -29,6 +29,9 @@ import com.terminalvelocitycabbage.engine.registry.Registry;
 import com.terminalvelocitycabbage.engine.util.TickManager;
 import com.terminalvelocitycabbage.templates.events.*;
 
+import org.lwjgl.util.tinyfd.TinyFileDialogs;
+
+import java.nio.file.Path;
 import java.util.List;
 
 public abstract class ClientBase extends MainEntrypoint implements NetworkedSide {
@@ -101,11 +104,19 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
      * Starts this client program
      */
     public void start() {
-        registerEventListeners(eventBus);
-        ModLoader.loadAndRegisterMods(this, Side.CLIENT, modRegistry);
-        eventBus.publish(new PacketRegistryEvent(getPacketRegistry())).now();
-        getPacketRegistry().lock();
-        init();
+        try {
+            registerEventListeners(eventBus);
+            ModLoader.loadAndRegisterMods(this, Side.CLIENT, modRegistry);
+            eventBus.publish(new PacketRegistryEvent(getPacketRegistry())).now();
+            getPacketRegistry().lock();
+            init();
+        } catch (RuntimeException | Error e) {
+            Log.uncaught(Thread.currentThread(), e);
+            //A packaged game has no console, and its launcher would only say that it failed. tinyfd refuses quotes
+            var log = Path.of("logs", "latest.log").toAbsolutePath().toString().replaceAll("[\"'`]", "?");
+            TinyFileDialogs.tinyfd_messageBox(getNamespace(), "The game could not start. What went wrong is in\n" + log, "ok", "error", 1);
+            System.exit(1);
+        }
         run();
         destroy();
     }

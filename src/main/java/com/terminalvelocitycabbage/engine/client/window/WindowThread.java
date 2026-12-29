@@ -2,6 +2,7 @@ package com.terminalvelocitycabbage.engine.client.window;
 
 import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.debug.Log;
+import com.terminalvelocitycabbage.engine.debug.SystemInfo;
 import com.terminalvelocitycabbage.engine.util.MutableInstant;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GLCapabilities;
@@ -45,6 +46,10 @@ public class WindowThread extends Thread {
             //make this thread use this context for this new window
             glfwMakeContextCurrent(windowHandle);
             GLCapabilities capabilities = GL.createCapabilities();
+            //For crash reports, as only a thread with a context can ask
+            SystemInfo.gpuVendor = glGetString(GL_VENDOR);
+            SystemInfo.gpuModel = glGetString(GL_RENDERER);
+            SystemInfo.gpuVersion = glGetString(GL_VERSION);
 
             long nvg = nvgCreate(NVG_ANTIALIAS | NVG_STENCIL_STROKES);
             ClientBase.getInstance().setNvgContext(nvg);
@@ -60,6 +65,8 @@ public class WindowThread extends Thread {
             //Initialize the RenderGraph & scene
             properties.init();
             ClientBase.getInstance().getRenderGraphRegistry().get(properties.getActiveScene().getRenderGraph()).init(capabilities);
+
+            var limiter = new FrameLimiter();
 
             //swap the image in this window with the new one
             while (!quit) {
@@ -83,6 +90,7 @@ public class WindowThread extends Thread {
                 ClientBase.getInstance().getRenderGraphRegistry().get(properties.getActiveScene().getRenderGraph()).render(getProperties(), preciseDeltaTime);
                 properties.endFrame();
                 glfwSwapBuffers(windowHandle);
+                limiter.await(properties.getActiveScene().getFrameLimit());
             }
 
             //queue this window for destruction

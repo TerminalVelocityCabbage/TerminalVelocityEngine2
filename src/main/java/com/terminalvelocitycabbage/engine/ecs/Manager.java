@@ -25,8 +25,9 @@ import java.util.function.Consumer;
  * This is where you register your systems, add your entities, and store your components.
  * Entities can be created, given components, queried and freed from several threads at once (e.g. world generation workers
  * spawning entities while systems run). Each entity is used by one thread at a time. A query lists an entity from when it has the
- * components asked for until it is about to lose one: where another thread may free it or remove one meanwhile, its component may be
- * null by the time it is read. Registering components, systems, templates and relationship types happens during init only.
+ * components asked for, or all of those it is created with (see {@link #createEntity(UUID, Identifier, Consumer)}), until it is about to
+ * lose one: where another thread may free it or remove one meanwhile, its component may be null by the time it is read.
+ * Registering components, systems, templates and relationship types happens during init only.
  */
 public class Manager {
 
@@ -122,7 +123,7 @@ public class Manager {
         if (!componentPool.hasType(type)) Log.crash("Could not retrieve pool of type " + type.getName() + " has this pool been added?", new RuntimeException("No pool exists of type " + type.getName()));
         var component = componentPool.obtain(type);
         obtainer.setComponent(component); //before any query lists it, so none finds the entity without it
-        queries.add(obtainer, type);
+        if (obtainer.listed) queries.add(obtainer, type);
         return component;
     }
 
@@ -168,11 +169,36 @@ public class Manager {
      * @return the newly created entity
      */
     public Entity createEntity(UUID id) {
+        return createEntity(id, null, _ -> {});
+    }
+
+    /**
+     * creates a new entity which no other thread finds, by query or id, before setup is done with it. For entities other threads may
+     * look for as they appear: those given their components after creation are listed as soon as they have the first ones
+     *
+     * @param id the id of the new entity, which no active entity of this manager may already have
+     * @param template the template whose components it starts with, or null
+     * @param setup adds and sets the rest of its components
+     * @return the newly created entity
+     */
+    public Entity createEntity(UUID id, Identifier template, Consumer<Entity> setup) {
         Entity entity = entityPool.obtain();
         entity.setManager(this);
         entity.setID(id);
+        entity.listed = false;
+        if (template != null) {
+            var registered = getTemplateEntity(template);
+            if (registered == null) Log.crash("Could not find entity template: " + template);
+            registered.getValue1().copyComponents(entity);
+            entity.template = template;
+        }
+        setup.accept(entity);
         //replacing the other would leave it in every query with no way to find it by its id and free it
-        if (activeEntities.putIfAbsent(id, entity) != null) throw new IllegalArgumentException("An active entity already has the id " + id);
+        if (activeEntities.putIfAbsent(id, entity) != null) {
+            entity.removeAllComponents();
+            throw new IllegalArgumentException("An active entity already has the id " + id);
+        }
+        entity.list();
         return entity;
     }
 
@@ -185,13 +211,10 @@ public class Manager {
      * @return the newly created entity
      */
     public Entity duplicateEntity(Entity template) {
-        Entity entity = entityPool.obtain();
-        entity.setManager(this);
-        entity.copyFrom(template);
-        entity.template = template.template;
-        entity.setID(UUID.randomUUID());
-        activeEntities.put(entity.getID(), entity);
-        return entity;
+        return createEntity(UUID.randomUUID(), null, entity -> {
+            entity.copyFrom(template);
+            entity.template = template.template;
+        });
     }
 
     /**
@@ -209,14 +232,7 @@ public class Manager {
      * @return the newly created entity
      */
     public Entity createEntityFromTemplate(Identifier template, UUID id) {
-        var entity = createEntity(id);
-        var templateEntityPair = getTemplateEntity(template);
-        if (templateEntityPair == null) {
-            Log.crash("Could not find entity template: " + template);
-        }
-        templateEntityPair.getValue1().copyComponents(entity);
-        entity.template = template;
-        return entity;
+        return createEntity(id, template, _ -> {});
     }
 
     /**

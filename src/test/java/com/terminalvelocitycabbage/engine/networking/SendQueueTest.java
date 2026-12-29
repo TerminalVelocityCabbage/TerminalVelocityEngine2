@@ -54,6 +54,27 @@ class SendQueueTest {
         }
     }
 
+    //About a bulk packet
+    private static class About extends Urgent {
+
+        private final int number;
+
+        About(String text, int number) {
+            super(text);
+            this.number = number;
+        }
+
+        About(PacketInput in) throws IOException {
+            super(in);
+            number = -1;
+        }
+
+        @Override
+        public Object getOrderKey() {
+            return number;
+        }
+    }
+
     private static class Bulk extends Unhandled {
 
         private final int number;
@@ -65,6 +86,11 @@ class SendQueueTest {
         Bulk(PacketInput in) throws IOException {
             number = in.readInt();
             in.readAllBytes();
+        }
+
+        @Override
+        public Object getOrderKey() {
+            return number;
         }
 
         @Override
@@ -81,6 +107,7 @@ class SendQueueTest {
     void urgentPacketsPassTheRest() throws Exception {
         var registry = new PacketRegistry();
         registry.registerPacket(new Identifier("test", "packet", "urgent"), Urgent.class, null, Urgent::new);
+        registry.registerPacket(new Identifier("test", "packet", "about"), About.class, null, About::new);
         registry.registerPacket(new Identifier("test", "packet", "bulk"), Bulk.class, null, Bulk::new);
         registry.lock();
         int port;
@@ -98,8 +125,11 @@ class SendQueueTest {
             for (int i = 0; i < BULKS; i++) queue.send(new Bulk(i));
             queue.send(new Urgent("first"));
             queue.send(new Urgent("second"));
+            queue.send(new About("about last", BULKS - 1));
+            queue.send(new About("about last again", BULKS - 1));
+            queue.send(new About("about none", BULKS));
             var in = new DataInputStream(socket.getInputStream());
-            while (received.size() < BULKS + 2) {
+            while (received.size() < BULKS + 5) {
                 int opcode = in.readInt();
                 var packet = registry.read(Side.CLIENT, opcode, in.readNBytes(in.readInt()), 1 << 24);
                 received.add(packet instanceof Urgent first ? first.text : String.valueOf(((Bulk) packet).number));
@@ -111,7 +141,10 @@ class SendQueueTest {
         int at = received.indexOf("first");
         assertTrue(at < BULKS / 2, () -> "passed too few: " + received);
         assertEquals("second", received.get(at + 1));
-        received.removeAll(List.of("first", "second"));
+        assertEquals("about none", received.get(at + 2));
+        //right behind what they are about, which is last
+        assertEquals(List.of(String.valueOf(BULKS - 1), "about last", "about last again"), received.subList(received.size() - 3, received.size()));
+        received.removeAll(List.of("first", "second", "about none", "about last", "about last again"));
         assertEquals(IntStream.range(0, BULKS).mapToObj(String::valueOf).toList(), received, "the rest stay in order");
     }
 }

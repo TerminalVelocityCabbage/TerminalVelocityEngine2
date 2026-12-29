@@ -123,14 +123,12 @@ public class Logger {
     //What to know about the computer something crashed on
     protected void logSystemInfo() {
         Log.info(SystemInfo.getAvailableProcessors() + " logical processors");
-        Log.info(Math.round(SystemInfo.getFreeMemory()/256.0/102.4) / 10d + "GB free of "
-                + Math.round(SystemInfo.getMaxMemory()/256.0/102.4) /10d + "GB system memory. limit: "
-                + SystemInfo.getAllocatedMemory() + "GB");
+        var runtime = Runtime.getRuntime();
+        Log.info((runtime.totalMemory() - runtime.freeMemory() >> 20) + " MB of memory used, " + (runtime.maxMemory() >> 20) + " MB allowed");
         Log.info(SystemInfo.getArchitecture());
         Log.info(SystemInfo.getOSName() + " version "
                 + SystemInfo.getOSVersion());
-        Log.info(SystemInfo.getGpuVendor() + " model "
-                + SystemInfo.getGpuModel() + " version");
-        Log.info(SystemInfo.getGpuVersion());
+        //None on a server, or before a window opened
+        if (SystemInfo.gpuModel != null) Log.info(SystemInfo.gpuVendor + " " + SystemInfo.gpuModel + ", OpenGL " + SystemInfo.gpuVersion);
     }
 }

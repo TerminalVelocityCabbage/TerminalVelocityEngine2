@@ -12,6 +12,7 @@ import com.terminalvelocitycabbage.engine.networking.SerializablePacket;
 import com.terminalvelocitycabbage.engine.networking.Side;
 import com.terminalvelocitycabbage.templates.events.*;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Map;
@@ -83,11 +84,15 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         server = new Server();
 
         server.onConnect(client -> {
+            //Even if it never says anything, as this tells whether someone who can't join got as far as this server
+            var from = remoteAddress(client);
+            Log.info("Connection from " + from);
             var queue = new SendQueue(client, getPacketRegistry());
             sendQueues.put(client, queue); //before anything it sends could be answered
             client.postDisconnect(() -> {
                 sendQueues.remove(client);
                 queue.close();
+                Log.info("Connection from " + from + " closed");
             });
             getPacketRegistry().listen(client, Side.SERVER, getMaxPacketBytes(), packet -> packet.interpretReceivedByServer(server, client));
         });
@@ -107,6 +112,14 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
         localizer.init();
 
         modRegistry.getRegistryContents().values().forEach(mod -> mod.getEntrypoint().init());
+    }
+
+    private static String remoteAddress(Client client) {
+        try {
+            return String.valueOf(client.getChannel().getRemoteAddress());
+        } catch (IOException e) {
+            return "an unknown address"; //it closed already
+        }
     }
 
     /**

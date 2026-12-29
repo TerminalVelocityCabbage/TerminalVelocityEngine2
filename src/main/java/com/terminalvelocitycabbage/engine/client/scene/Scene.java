@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 /**
  * A scene is a collection of entities and instructions on how to render those entities. In addition to these entities
@@ -27,10 +28,11 @@ public class Scene {
     private final List<Consumer<Manager>> entityInitializers;
     private final Consumer<Scene> initAction;
     private final Consumer<Scene> cleanupAction;
+    private final IntSupplier frameLimit;
 
     protected Scene(Identifier renderGraph, List<Routine> routines, List<Identifier> inputControllers,
                  List<Identifier> textureAtlases, List<Identifier> textureArrays, List<Consumer<Manager>> entityInitializers,
-                 Consumer<Scene> initAction, Consumer<Scene> cleanupAction) {
+                 Consumer<Scene> initAction, Consumer<Scene> cleanupAction, IntSupplier frameLimit) {
         this.renderGraph = renderGraph;
         this.routines = routines;
         this.inputControllers = inputControllers;
@@ -39,6 +41,7 @@ public class Scene {
         this.entityInitializers = entityInitializers;
         this.initAction = initAction;
         this.cleanupAction = cleanupAction;
+        this.frameLimit = frameLimit;
     }
 
     /**
@@ -136,6 +139,13 @@ public class Scene {
         return entityInitializers;
     }
 
+    /**
+     * @return The most frames per second a window draws this scene at now, or 0 for no limit
+     */
+    public int getFrameLimit() {
+        return frameLimit.getAsInt();
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -149,6 +159,7 @@ public class Scene {
         private final List<Consumer<Manager>> entityInitializers = new ArrayList<>();
         private Consumer<Scene> initAction;
         private Consumer<Scene> cleanupAction;
+        private IntSupplier frameLimit = () -> 0;
 
         public Builder renderGraph(Identifier renderGraph) {
             this.renderGraph = renderGraph;
@@ -190,8 +201,17 @@ public class Scene {
             return this;
         }
 
+        /**
+         * Limits how often this scene is drawn, unlimited by default
+         * @param framesPerSecond asked every frame, so it may follow a setting or what the scene shows. 0 for no limit
+         */
+        public Builder frameLimit(IntSupplier framesPerSecond) {
+            this.frameLimit = framesPerSecond;
+            return this;
+        }
+
         public Scene build() {
-            return new Scene(renderGraph, routines, inputControllers, textureAtlases, textureArrays, entityInitializers, initAction, cleanupAction);
+            return new Scene(renderGraph, routines, inputControllers, textureAtlases, textureArrays, entityInitializers, initAction, cleanupAction, frameLimit);
         }
     }
 }
