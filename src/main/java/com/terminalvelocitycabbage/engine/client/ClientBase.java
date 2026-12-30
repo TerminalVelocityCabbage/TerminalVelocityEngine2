@@ -50,12 +50,9 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
     //Scene stuff
     protected final Registry<Mesh> meshRegistry;
-    protected final Registry<TVAnimation> tvAnimationRegistry;
-    protected final Registry<TVAnimationController> tvAnimationControllerRegistry;
     protected final Registry<ModelConfig> modelConfigRegistry;
     protected final Registry<Model> modelRegistry;
-    protected final AnimationControllerManager animationControllerManager;
-    protected final AnimationLibrary animationLibrary; // the three above
+    protected final AnimationLibrary animationLibrary;
     protected TextureCache textureCache;
 
     //Networking stuff
@@ -86,12 +83,9 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
         inputHandler = new InputHandler();
         inputCallbackListener = new InputCallbackListener();
         meshRegistry = new Registry<>();
-        tvAnimationRegistry = new Registry<>();
-        tvAnimationControllerRegistry = new Registry<>();
         modelConfigRegistry = new Registry<>();
         modelRegistry = new Registry<>();
-        animationControllerManager = new AnimationControllerManager();
-        animationLibrary = new AnimationLibrary(tvAnimationRegistry, tvAnimationControllerRegistry, animationControllerManager);
+        animationLibrary = new AnimationLibrary();
         client = new Client();
     }
 
@@ -128,7 +122,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     public void init() {
         eventBus.publish(new ResourceCategoryRegistrationEvent(fileSystem.getResourceCategoryRegistry())).now();
         eventBus.publish(new ResourceSourceRegistrationEvent(fileSystem.getSourceRegistry(), getInstance())).now();
-        animationControllerManager.init(eventBus);
+        animationLibrary.manager().init(eventBus);
         fileSystem.init();
         eventBus.publish(new GameStateRegistrationEvent(stateHandler)).now();
         eventBus.publish(new InputHandlerRegistrationEvent(inputHandler)).now();
@@ -304,11 +298,11 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
 
 
     public Registry<TVAnimation> getTvAnimationRegistry() {
-        return tvAnimationRegistry;
+        return animationLibrary.animations();
     }
 
     public Registry<TVAnimationController> getTvAnimationControllerRegistry() {
-        return tvAnimationControllerRegistry;
+        return animationLibrary.controllers();
     }
 
     public Registry<Model> getModelRegistry() {
@@ -325,7 +319,7 @@ public abstract class ClientBase extends MainEntrypoint implements NetworkedSide
     }
 
     public AnimationControllerManager getAnimationControllerManager() {
-        return animationControllerManager;
+        return animationLibrary.manager();
     }
 
     public TextureCache getTextureCache() {

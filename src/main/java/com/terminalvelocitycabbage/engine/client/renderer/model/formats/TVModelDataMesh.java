@@ -4,7 +4,6 @@ import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexAttribu
 import com.terminalvelocitycabbage.engine.client.renderer.elements.VertexFormat;
 import com.terminalvelocitycabbage.engine.client.renderer.model.DataMesh;
 import com.terminalvelocitycabbage.engine.client.renderer.model.Vertex;
-import com.terminalvelocitycabbage.engine.util.touples.Pair;
 import org.joml.Matrix4f;
 import org.joml.Vector2i;
 import org.joml.Vector3f;
@@ -71,9 +70,8 @@ public class TVModelDataMesh extends DataMesh {
     }
 
     private void addCube(TVModel.TVModelCube cube, List<Vertex> vertices, List<Integer> indices, VertexFormat format, Vector2i textureSize) {
-        var transformResult = calculateBoneRelativeTransform(cube);
-        Matrix4f transform = transformResult.getValue0();
-        int boneIndex = transformResult.getValue1();
+        Matrix4f transform = model.place(cube);
+        int boneIndex = model.boneIndices().getOrDefault(model.boneOf(cube), -1);
 
         float sx = cube.size().x() + cube.grow().x() * 2;
         float sy = cube.size().y() + cube.grow().y() * 2;
@@ -198,36 +196,5 @@ public class TVModelDataMesh extends DataMesh {
         }
 
         return vertex;
-    }
-
-    private Pair<Matrix4f, Integer> calculateBoneRelativeTransform(TVModel.TVModelCube cube) {
-        Matrix4f matrix = new Matrix4f();
-        List<Object> parents = new ArrayList<>();
-        parents.add(cube);
-
-        String parentName = cube.parent().orElse(null);
-        int boneIndex = -1;
-        while (parentName != null) {
-            if (model.bones().containsKey(parentName)) {
-                boneIndex = model.boneIndices().get(parentName);
-                break;
-            } else if (model.cubes().containsKey(parentName)) {
-                var parentCube = model.cubes().get(parentName);
-                parents.add(parentCube);
-                parentName = parentCube.parent().orElse(null);
-            } else {
-                parentName = null;
-            }
-        }
-
-        for (int i = parents.size() - 1; i >= 0; i--) {
-            Object p = parents.get(i);
-            if (p instanceof TVModel.TVModelCube c) {
-                matrix.translate(c.position());
-                matrix.rotateZYX((float) Math.toRadians(c.rotation().z()), (float) Math.toRadians(c.rotation().y()), (float) Math.toRadians(c.rotation().x()));
-            }
-        }
-
-        return new Pair<>(matrix, boneIndex);
     }
 }

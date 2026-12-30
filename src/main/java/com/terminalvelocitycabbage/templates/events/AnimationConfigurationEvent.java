@@ -35,9 +35,10 @@ public class AnimationConfigurationEvent extends Event {
         return registerTVAnimation(namespace, ResourceCategory.ANIMATION.identifierOf(namespace, modelName + "/" + animationName));
     }
 
+    // Unless the library has it, from another controller or from the library of another side
     private Identifier registerTVAnimation(String namespace, Identifier animationResource) {
-        TVAnimation animation = TVAnimation.of(files, animationResource);
-        return library.animations().register(new Identifier(namespace, "animation", animationResource.name()), animation);
+        var identifier = new Identifier(namespace, "animation", animationResource.name());
+        return library.animations().contains(identifier) ? identifier : library.animations().register(identifier, TVAnimation.of(files, animationResource));
     }
 
     public Identifier registerTVAnimationController(String namespace, String modelName, String controllerName) {

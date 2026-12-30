@@ -97,13 +97,17 @@ public class AnimationControllerComponent implements Component {
     }
 
     // AnimationSystem: the time since the last update, which this update applies, from the system's clock (its total frame time),
-    // so an entity the system skipped (paused, or outside its view) needs no visit per frame. The pose is evaluated again at its
-    // next use
+    // so an entity the system skipped (paused, or outside its view) needs no visit per frame. It is posed again at its next use
     public float takePendingTime(double clockMillis) {
         float millis = Double.isNaN(lastUpdateMillis) ? 0 : (float) (clockMillis - lastUpdateMillis);
         lastUpdateMillis = clockMillis;
-        for (var pose : poses.values()) pose.current = false;
+        poseAgain();
         return millis;
+    }
+
+    // Has the next use evaluate the pose again, once an AnimationState was changed by hand
+    public void poseAgain() {
+        for (var pose : poses.values()) pose.current = false;
     }
 
     public static class AnimationState {
@@ -170,6 +174,13 @@ public class AnimationControllerComponent implements Component {
 
         public void setElapsedTransitionTime(float elapsedTransitionTime) {
             this.elapsedTransitionTime = elapsedTransitionTime;
+        }
+
+        // Starts fading from influence to target, which AnimationSystem carries on with while its controller wants the same
+        public void fade(float influence, float target) {
+            this.influence = startInfluence = influence;
+            targetInfluence = lastEvaluatedTarget = target;
+            elapsedTransitionTime = 0;
         }
 
         public float getSpeed() {

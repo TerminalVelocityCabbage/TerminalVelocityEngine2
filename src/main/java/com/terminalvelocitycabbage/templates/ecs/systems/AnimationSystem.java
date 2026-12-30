@@ -24,9 +24,13 @@ public class AnimationSystem extends System {
         return this;
     }
 
-    // As AnimationControllerComponent.takePendingTime takes it
-    public double getClock() {
-        return clock;
+    public AnimationLibrary getLibrary() {
+        return library == null ? ClientBase.getInstance().getAnimationLibrary() : library;
+    }
+
+    // Leaves out the time since an entity's last update, once its animations were set to where they are by now
+    public void skipPendingTime(AnimationControllerComponent component) {
+        component.takePendingTime(clock);
     }
 
     // Narrowable (see System.narrowTo): an entity outside the view isn't visited, and its next update applies all the time since
@@ -34,7 +38,7 @@ public class AnimationSystem extends System {
     public void update(Manager manager, float frameTime) {
         frame++;
         clock += frameTime;
-        var library = this.library == null ? ClientBase.getInstance().getAnimationLibrary() : this.library;
+        var library = getLibrary();
         forEachWith(manager, entity -> {
             AnimationControllerComponent component = entity.getComponent(AnimationControllerComponent.class);
             if (component.getControllerIdentifier() == null) return;
@@ -104,7 +108,7 @@ public class AnimationSystem extends System {
                 boolean isProgressControlled = anim.progress().isPresent();
                 if (isProgressControlled) {
                     float progress = (float) anim.progress().get().evaluate();
-                    TVAnimation tvAnim = library.animation(anim.animation());
+                    TVAnimation tvAnim = state.getAnimation();
                     if (tvAnim != null) {
                         float duration = tvAnim.metadata().duration();
                         state.setCurrentTime(progress * duration);
@@ -129,9 +133,7 @@ public class AnimationSystem extends System {
 
                 // Transition logic (fading)
                 if (Math.abs(nextTarget - state.getLastEvaluatedTarget()) > 0.1f || (state.getInfluence() == state.getTargetInfluence() && Math.abs(nextTarget - state.getTargetInfluence()) > 0.0001f)) {
-                    state.setStartInfluence(state.getInfluence());
-                    state.setTargetInfluence(nextTarget);
-                    state.setElapsedTransitionTime(0);
+                    state.fade(state.getInfluence(), nextTarget);
                 } else {
                     state.setTargetInfluence(nextTarget);
                 }

@@ -13,7 +13,6 @@ import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.util.ConfigUtils;
-import com.terminalvelocitycabbage.engine.util.touples.Pair;
 import org.joml.Matrix4f;
 import org.joml.Vector2i;
 import org.joml.Vector3f;
@@ -44,6 +43,21 @@ public record TVModel(
         });
         Skeleton skeleton = new Skeleton(skeletonBones, boneIndices, null);
         return new Skeleton(skeletonBones, boneIndices, TVAnimationEvaluator.evaluate((TVAnimation) null, 0, skeleton));
+    }
+
+    // The bone that holds a cube, directly or through the cubes it hangs from, or "" without one
+    public String boneOf(TVModelCube cube) {
+        String parent = cube.parent().orElse("");
+        if (bones.containsKey(parent)) return parent;
+        return cubes.containsKey(parent) ? boneOf(cubes.get(parent)) : "";
+    }
+
+    // Where a cube is by the bone that holds it, through the cubes it hangs from
+    public Matrix4f place(TVModelCube cube) {
+        String parent = cube.parent().orElse("");
+        Matrix4f place = !bones.containsKey(parent) && cubes.containsKey(parent) ? place(cubes.get(parent)) : new Matrix4f();
+        Vector3f rotation = cube.rotation();
+        return place.translate(cube.position()).rotateZYX((float) Math.toRadians(rotation.z), (float) Math.toRadians(rotation.y), (float) Math.toRadians(rotation.x));
     }
 
     // The bones a variant hides: its own exclude_bones plus those of its parents (the default variant when it names none)
