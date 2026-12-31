@@ -50,6 +50,13 @@ public class SendQueue {
     }
 
     /**
+     * @return how many packets wait to be sent, from any thread, so a sender can hold back bulk that later packets would wait behind
+     */
+    public int getWaiting() {
+        return waiting.availablePermits();
+    }
+
+    /**
      * Drops what is left, once the connection closed. From any thread
      */
     public void close() {

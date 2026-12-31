@@ -177,6 +177,14 @@ public abstract class ServerBase extends MainEntrypoint implements NetworkedSide
     }
 
     /**
+     * @return how many packets wait to be sent to a client, from any thread, or 0 if it disconnected
+     */
+    public int getWaitingPackets(Client client) {
+        var queue = sendQueues.get(client);
+        return queue == null ? 0 : queue.getWaiting();
+    }
+
+    /**
      * @return the most bytes a packet from a client may take. One that sends more is disconnected
      */
     protected int getMaxPacketBytes() {

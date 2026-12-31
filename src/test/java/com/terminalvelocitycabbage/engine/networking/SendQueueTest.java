@@ -128,12 +128,14 @@ class SendQueueTest {
             queue.send(new About("about last", BULKS - 1));
             queue.send(new About("about last again", BULKS - 1));
             queue.send(new About("about none", BULKS));
+            assertTrue(queue.getWaiting() > BULKS / 2, "most should wait for the client to read");
             var in = new DataInputStream(socket.getInputStream());
             while (received.size() < BULKS + 5) {
                 int opcode = in.readInt();
                 var packet = registry.read(Side.CLIENT, opcode, in.readNBytes(in.readInt()), 1 << 24);
                 received.add(packet instanceof Urgent first ? first.text : String.valueOf(((Bulk) packet).number));
             }
+            assertEquals(0, queue.getWaiting());
             queue.close();
         } finally {
             server.close();
