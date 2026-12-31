@@ -320,13 +320,26 @@ public abstract class WidgetRenderNode extends UIRenderNode {
         var text = useState(id + "_text", initial);
         var focused = useState(id + "_focused", false);
         if (heardEvent(UIClickEvent.EVENT) != null) focused.setValue(clicked(id));
+        var caret = useState(id + "_caret", Integer.MAX_VALUE); // how far into the text typing goes, past it meaning the end
+        if (heardEvent(UIClickEvent.EVENT) != null) caret.setValue(Integer.MAX_VALUE);
         if (focused.getValue()) {
             for (var event : heardEvents(UICharInputEvent.EVENT)) {
                 if (!(event instanceof UICharInputEvent input)) continue;
                 String typed = text.getValue();
+                int at = Math.min(caret.getValue(), typed.length());
                 if (input.isEnter()) focused.setValue(false);
-                else if (input.isBackspace() && !typed.isEmpty()) text.setValue(typed.substring(0, typed.length() - 1));
-                else if (!input.isSpecialInput() && !Character.isISOControl(input.getCharacter())) text.setValue(typed + input.getCharacterString());
+                else if (input.isLeft()) caret.setValue(Math.max(0, at - 1));
+                else if (input.isRight()) caret.setValue(at + 1);
+                else if (input.isHome()) caret.setValue(0);
+                else if (input.isEnd()) caret.setValue(Integer.MAX_VALUE);
+                else if (input.isDelete() && at < typed.length()) text.setValue(typed.substring(0, at) + typed.substring(at + 1));
+                else if (input.isBackspace() && at > 0) {
+                    text.setValue(typed.substring(0, at - 1) + typed.substring(at));
+                    caret.setValue(at - 1);
+                } else if (!input.isSpecialInput() && !Character.isISOControl(input.getCharacter())) {
+                    text.setValue(typed.substring(0, at) + input.getCharacterString() + typed.substring(at));
+                    caret.setValue(at + input.getCharacterString().length());
+                }
             }
         }
         boolean focus = focused.getValue();
@@ -334,9 +347,15 @@ public abstract class WidgetRenderNode extends UIRenderNode {
         String outline = focus ? " border-width-[1] border-color-[" + styled.accent().toPropString() + "]" : "";
         container(id, ElementDeclaration.of(width + " px-[10px] layout-[ltr] clip-x " + controlBox() + " " + bg(isHovered(id) && !focus ? styled.controlHover() : styled.control()) + outline), () -> {
             if (text.getValue().isEmpty() && !focus) text(placeholder, mutedLabel);
-            else text(text.getValue(), label);
-            // the caret, blinking
-            if (focus && System.currentTimeMillis() % 1000 < 500) container("w-[2px] h-" + px(styled.fontSize()) + " ml-[1px] " + bg(styled.text()), null);
+            else if (!focus) text(text.getValue(), label);
+            else {
+                String typed = text.getValue();
+                int at = Math.min(caret.getValue(), typed.length());
+                if (at > 0) text(typed.substring(0, at), label);
+                // the caret, blinking at the end. Within the text it stays, as blinking there would shift what follows it
+                if (at < typed.length() || System.currentTimeMillis() % 1000 < 500) container("w-[2px] h-" + px(styled.fontSize()) + " ml-[1px] " + bg(styled.text()), null);
+                if (at < typed.length()) text(typed.substring(at), label);
+            }
         });
         return text;
     }

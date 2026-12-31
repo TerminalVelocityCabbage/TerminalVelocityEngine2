@@ -151,6 +151,11 @@ public class WindowManager {
 
         glfwSetKeyCallback(windowID, (long window, int key, int scancode, int action, int mods) -> {
             if (action == GLFW_RELEASE) return; // a press and each repeat while held, so a held backspace keeps deleting
+            // ctrl+v types what is on the clipboard, without its line breaks, so anything that takes typing takes a paste
+            if (key == GLFW_KEY_V && (mods & GLFW_MOD_CONTROL) != 0 && glfwGetClipboardString(window) instanceof String clipboard) {
+                clipboard.codePoints().filter(character -> !Character.isISOControl(character))
+                        .forEach(character -> ClientBase.getInstance().getEventBus().publish(new UICharInputEvent(character, null)).now());
+            }
             ClientBase.getInstance().getEventBus().publish(new UICharInputEvent(-1,
                     new UICharInputEvent.SpecialInputKey(
                     key == GLFW_KEY_BACKSPACE,
@@ -159,7 +164,11 @@ public class WindowManager {
                     key == GLFW_KEY_TAB,
                     (mods & GLFW_MOD_SHIFT) != 0,
                     (mods & GLFW_MOD_CONTROL) != 0,
-                    (mods & GLFW_MOD_ALT) != 0
+                    (mods & GLFW_MOD_ALT) != 0,
+                    key == GLFW_KEY_LEFT,
+                    key == GLFW_KEY_RIGHT,
+                    key == GLFW_KEY_HOME,
+                    key == GLFW_KEY_END
             ))).now();
         });
 

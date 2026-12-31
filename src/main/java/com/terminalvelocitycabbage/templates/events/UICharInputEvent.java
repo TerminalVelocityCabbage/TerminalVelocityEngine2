@@ -29,6 +29,22 @@ public class UICharInputEvent extends UIInputEvent {
         return isSpecialInput() && specialInputKey.isDelete();
     }
 
+    public boolean isLeft() {
+        return isSpecialInput() && specialInputKey.isLeft();
+    }
+
+    public boolean isRight() {
+        return isSpecialInput() && specialInputKey.isRight();
+    }
+
+    public boolean isHome() {
+        return isSpecialInput() && specialInputKey.isHome();
+    }
+
+    public boolean isEnd() {
+        return isSpecialInput() && specialInputKey.isEnd();
+    }
+
     public boolean isEnter() {
         return isSpecialInput() && specialInputKey.isEnter();
     }
@@ -57,5 +73,6 @@ public class UICharInputEvent extends UIInputEvent {
         return String.copyValueOf(Character.toChars(character));
     }
 
-    public record SpecialInputKey(boolean isBackspace, boolean isDelete, boolean isEnter, boolean isTab, boolean isShift, boolean isCtrl, boolean isAlt) { }
+    public record SpecialInputKey(boolean isBackspace, boolean isDelete, boolean isEnter, boolean isTab, boolean isShift, boolean isCtrl, boolean isAlt,
+                                  boolean isLeft, boolean isRight, boolean isHome, boolean isEnd) { }
 }
