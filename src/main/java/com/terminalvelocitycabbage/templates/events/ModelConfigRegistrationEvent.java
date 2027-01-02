@@ -37,15 +37,16 @@ public class ModelConfigRegistrationEvent extends RegistryEvent<ModelConfig> {
 
     public Identifier registerTVModel(String namespace, String modelName, VertexFormat meshFormat) {
         var identifier = ResourceCategory.MODEL.identifierOf(namespace, modelName);
-        createModel(namespace, TVModel.of(identifier), meshFormat);
+        registerTVModel(namespace, TVModel.of(identifier), meshFormat);
         return identifier;
     }
 
-    private void createModel(String namespace, TVModel model, VertexFormat meshFormat) {
+    /** Registers a model that was read already */
+    public void registerTVModel(String namespace, TVModel model, VertexFormat meshFormat) {
         // Register meshes for each layer, shared by the variants that hide no bones and one set per variant that does
         Set<Identifier> registered = new HashSet<>();
         for (String variantName : model.variants().keySet()) {
-            var excluded = model.excludedBones(model.variants().get(variantName));
+            var excluded = model.variants().get(variantName).excludedBones();
             for (String layer : model.metadata().textureLayers().keySet()) {
                 Identifier meshId = TVModel.meshIdentifier(namespace, model, variantName, layer);
                 if (registered.add(meshId)) meshRegistry.register(meshId, new Mesh(meshFormat, new TVModelDataMesh(model, layer, excluded)));

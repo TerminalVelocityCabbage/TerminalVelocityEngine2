@@ -4,10 +4,10 @@ import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.core.file.FileConfig;
 import com.electronwill.nightconfig.json.JsonFormat;
 import com.electronwill.nightconfig.toml.TomlFormat;
-import com.electronwill.nightconfig.toml.TomlWriter;
+import com.terminalvelocitycabbage.engine.client.renderer.model.formats.TVModel;
 import com.terminalvelocitycabbage.engine.filesystem.selector.FileDialogs;
+import org.joml.Vector3f;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -33,7 +33,7 @@ public class BlockbenchAnimationConverter {
             System.out.println("No model file selected. Aborting.");
             return;
         }
-        Map<String, List<Number>> boneSizes = readBoneSizes(modelPath.get());
+        Map<String, Vector3f> boneSizes = readBoneSizes(modelPath.get());
 
         JsonFormat jsonFormat = JsonFormat.minimalInstance();
         try (FileConfig jsonConfig = FileConfig.builder(inputPath.get(), jsonFormat).build()) {
@@ -74,46 +74,30 @@ public class BlockbenchAnimationConverter {
                 }
 
                 System.out.println("Converting animation: " + animationName);
-                Config tveAnimation = convertToTveAnimation(animationName, animConfig, boneSizes);
+                Config tveAnimation = convertToTveAnimation(animConfig, boneSizes);
                 Path outputPath = finalOutputDir.resolve(fileName + ".animation.toml");
-                saveTveAnimation(tveAnimation, outputPath);
+                Files.writeString(outputPath, LegibleToml.write(tveAnimation, 3));
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    // Each bone's size in a TVE model, for the bones that have one (those with cubes)
-    static Map<String, List<Number>> readBoneSizes(Path modelPath) {
-        Map<String, List<Number>> sizes = new HashMap<>();
-        try (FileConfig model = FileConfig.of(modelPath, TomlFormat.instance())) {
-            model.load();
-            List<Config> bones = model.getOrElse("bone", List.of());
-            for (Config bone : bones) if (bone.contains("size")) sizes.put(bone.get("name"), bone.get("size"));
+    // The size of each bone in a TVE model, zero for those without cubes
+    static Map<String, Vector3f> readBoneSizes(Path modelPath) {
+        Map<String, Vector3f> sizes = new HashMap<>();
+        try (FileConfig file = FileConfig.of(modelPath, TomlFormat.instance())) {
+            file.load();
+            TVModel.of("model", file).bones().forEach((name, bone) -> sizes.put(name, bone.size()));
         }
         return sizes;
     }
 
-    static Config convertToTveAnimation(String name, Config bbAnim, Map<String, List<Number>> boneSizes) {
-        Config.setInsertionOrderPreserved(true);
-        Config toml = TomlFormat.instance().createConfig();
-
-        // Metadata
-        toml.set("metadata.version", "1.0.0");
-        String displayName = name;
-        if (displayName.startsWith("animation.")) {
-            displayName = displayName.substring("animation.".length());
-        }
-        toml.set("metadata.name", displayName);
-        toml.set("metadata.duration", bbAnim.getOrElse("animation_length", 0.0));
-        Object loopVal = bbAnim.get("loop");
-        boolean looping = false;
-        if (loopVal instanceof Boolean b) looping = b;
-        else if (loopVal instanceof String s) looping = !s.equalsIgnoreCase("false");
-        toml.set("metadata.looping", looping);
-
-        // Layers
-        toml.set("layers.default", 1.0);
+    static Config convertToTveAnimation(Config bbAnim, Map<String, Vector3f> boneSizes) {
+        Config toml = TomlFormat.newConfig(LinkedHashMap::new);
+        toml.set("duration", bbAnim.getOrElse("animation_length", 0.0));
+        Object loop = bbAnim.get("loop");
+        if (Boolean.TRUE.equals(loop) || loop instanceof String mode && !mode.equalsIgnoreCase("false")) toml.set("looping", true);
 
         // Keyframes
         Config bones = bbAnim.get("bones");
@@ -132,11 +116,10 @@ public class BlockbenchAnimationConverter {
         return toml;
     }
 
-    private static void processTransformType(Config toml, String layer, String boneName, String type, Object transformData, List<Number> boneSize) {
+    private static void processTransformType(Config toml, String layer, String boneName, String type, Object transformData, Vector3f boneSize) {
         if (transformData == null) return;
 
-        Config typeConfig = Config.inMemory();
-        Config.setInsertionOrderPreserved(true);
+        Config typeConfig = TomlFormat.newConfig(LinkedHashMap::new);
 
         if (transformData instanceof List) {
             // Static transform
@@ -189,10 +172,9 @@ public class BlockbenchAnimationConverter {
         }
     }
 
-    private static void addKeyframe(Config typeConfig, double time, List<?> values, String bbLerpMode, String type, List<Number> boneSize) {
+    private static void addKeyframe(Config typeConfig, double time, List<?> values, String bbLerpMode, String type, Vector3f boneSize) {
         if (values.size() < 3) return;
 
-        Config frame = Config.inMemory();
         List<Double> toValues = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             Object val = values.get(i);
@@ -203,7 +185,7 @@ public class BlockbenchAnimationConverter {
                     if (i == 0 || i == 2) d = -d;
                 } else if (type.equals("grow")) {
                     // scale to pixels added to each side, as TVAnimationEvaluator reads it; a bone flat on this axis grows by its scale
-                    double size = boneSize == null ? 0 : boneSize.get(i).doubleValue();
+                    double size = boneSize == null ? 0 : boneSize.get(i);
                     d = size == 0 ? d - 1 : (d - 1) * size / 2;
                 }
                 toValues.add(d);
@@ -211,15 +193,15 @@ public class BlockbenchAnimationConverter {
                 toValues.add(0.0);
             }
         }
-        frame.set("to", toValues);
-
-        List<String> interpolation = new ArrayList<>();
-        interpolation.add("both");
-        interpolation.add(mapLerpMode(bbLerpMode));
-        frame.set("interpolation", interpolation);
-
-        String timeStr = String.format(Locale.US, "%.4f", Math.max(0, time));
-        typeConfig.set(List.of(timeStr), frame);
+        Object frame = toValues; // a straight line needs no more
+        String interpolation = mapLerpMode(bbLerpMode);
+        if (!interpolation.equals("linear")) {
+            Config eased = TomlFormat.newConfig(LinkedHashMap::new);
+            eased.set("to", toValues);
+            eased.set("interpolation", List.of("both", interpolation));
+            frame = eased;
+        }
+        typeConfig.set(List.of(LegibleToml.number(Math.max(0, time))), frame);
     }
 
     private static String mapLerpMode(String bbLerpMode) {
@@ -229,69 +211,5 @@ public class BlockbenchAnimationConverter {
             case "catmullrom" -> "catmullrom";
             default -> "linear";
         };
-    }
-
-    private static void saveTveAnimation(Config tomlConfig, Path outputPath) {
-        try {
-            Files.createDirectories(outputPath.getParent());
-            TomlWriter writer = TomlFormat.instance().createWriter();
-            writer.setIndent("\t");
-            writer.setOmitIntermediateLevels(true);
-            writer.setWriteTableInlinePredicate(c -> {
-                // Inline only the leaf keyframe data (which contains "to")
-                // and ensure it's actually a leaf (no nested Configs).
-                if (c.contains("to")) {
-                    return c.entrySet().stream().noneMatch(e -> e.getValue() instanceof Config);
-                }
-                return false;
-            });
-            String tomlString = writer.writeToString(tomlConfig);
-            String processed = postProcessToml(tomlString);
-            Files.writeString(outputPath, processed);
-            System.out.println("Saved animation to: " + outputPath);
-        } catch (IOException e) {
-            System.err.println("Failed to save animation: " + e.getMessage());
-        }
-    }
-
-    private static String postProcessToml(String toml) {
-        String[] lines = toml.split("\\r?\\n");
-        StringBuilder sb = new StringBuilder();
-        String lastBonePath = null;
-
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-
-            if (trimmed.startsWith("[")) {
-                String header = trimmed;
-                String currentBonePath = null;
-                if (header.startsWith("[") && header.endsWith("]")) {
-                    String path = header.substring(1, header.length() - 1);
-                    String[] parts = path.split("\\.");
-                    // Check for layer.bone.type (3 parts)
-                    if (parts.length >= 3) {
-                        currentBonePath = parts[0] + "." + parts[1];
-                    }
-                }
-
-                if (i > 0) {
-                    // Add newline if it's NOT the same bone as before
-                    if (currentBonePath == null || !currentBonePath.equals(lastBonePath)) {
-                        sb.append(System.lineSeparator());
-                    }
-                }
-
-                sb.append(header).append(System.lineSeparator());
-                lastBonePath = currentBonePath;
-            } else {
-                // It's a value, ensure exactly one tab of indentation
-                sb.append("\t").append(trimmed).append(System.lineSeparator());
-            }
-        }
-        return sb.toString();
     }
 }

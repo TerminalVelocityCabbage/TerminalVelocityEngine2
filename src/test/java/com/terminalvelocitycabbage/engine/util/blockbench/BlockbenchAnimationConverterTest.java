@@ -19,11 +19,12 @@ public class BlockbenchAnimationConverterTest {
     public void testScaleToGrow(@TempDir Path directory) throws IOException {
         Path model = directory.resolve("test.model.toml");
         Files.writeString(model, """
-                [[bone]]
-                	name = "wing"
-                	size = [6.0, 0.5, 0.0]
-                [[bone]]
-                	name = "empty"
+                texture = "test:wing"
+
+                [bone.wing]
+                cube = { from = [0, 0, 0], to = [6, 0.5, 0] }
+
+                [bone.empty]
                 """);
         Config animation = JsonFormat.minimalInstance().createParser().parse("""
                 {"bones": {
@@ -31,10 +32,20 @@ public class BlockbenchAnimationConverterTest {
                     "empty": {"scale": [0.5, 1, 1]}
                 }}""");
 
-        Config toml = BlockbenchAnimationConverter.convertToTveAnimation("test", animation, BlockbenchAnimationConverter.readBoneSizes(model));
+        Config toml = BlockbenchAnimationConverter.convertToTveAnimation(animation, BlockbenchAnimationConverter.readBoneSizes(model));
 
-        assertEquals(List.of(-3.0, -0.25, -1.0), toml.get(List.of("default", "wing", "grow", "0.0000", "to")));
-        assertEquals(List.of(0.0, 0.25, 0.0), toml.get(List.of("default", "wing", "grow", "1.0000", "to")));
-        assertEquals(List.of(-0.5, 0.0, 0.0), toml.get(List.of("default", "empty", "grow", "0.0000", "to"))); // no size: plain scale
+        assertEquals(List.of(-3.0, -0.25, -1.0), toml.get(List.of("default", "wing", "grow", "0")));
+        assertEquals(List.of(0.0, 0.25, 0.0), toml.get(List.of("default", "wing", "grow", "1")));
+        assertEquals(List.of(-0.5, 0.0, 0.0), toml.get(List.of("default", "empty", "grow", "0"))); // no size: plain scale
+        assertEquals("""
+                duration = 0
+
+                [default.wing.grow]
+                "0" = [-3, -0.25, -1]
+                "1" = [0, 0.25, 0]
+
+                [default.empty.grow]
+                "0" = [-0.5, 0, 0]
+                """, LegibleToml.write(toml, 3));
     }
 }

@@ -58,7 +58,12 @@ public class EntityTemplateRegistrationEvent extends Event {
         return TomlFormat.instance().createParser().parse(resource.asString());
     }
 
-    private Manager.EntityTemplateCreationCallback componentsOf(Config config, Predicate<String> wanted) {
+    /**
+     * The same for a template that was read already, such as one put together from several files
+     *
+     * @param config the template, with its components under "component"
+     */
+    public Manager.EntityTemplateCreationCallback componentsOf(Config config, Predicate<String> wanted) {
         return entity -> {
             Config components = config.get("component");
             if (components == null) return;

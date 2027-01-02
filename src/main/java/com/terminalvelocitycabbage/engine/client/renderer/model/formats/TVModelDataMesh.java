@@ -34,15 +34,10 @@ public class TVModelDataMesh extends DataMesh {
         this.excludedBones = excludedBones;
     }
 
-    // Whether the cube hangs from an excluded bone, directly or through its parent cubes and bones
+    // Whether the cube hangs from an excluded bone, directly or through the bones above
     private boolean isExcluded(TVModel.TVModelCube cube) {
-        if (excludedBones.isEmpty()) return false;
-        String name = cube.parent().orElse(null);
-        while (name != null) {
-            if (excludedBones.contains(name)) return true;
-            var bone = model.bones().get(name);
-            var cubeParent = model.cubes().get(name);
-            name = bone != null ? bone.parent().orElse(null) : cubeParent != null ? cubeParent.parent().orElse(null) : null;
+        for (var bone = model.bones().get(model.boneOf(cube)); bone != null; bone = bone.parent().map(model.bones()::get).orElse(null)) {
+            if (excludedBones.contains(bone.name())) return true;
         }
         return false;
     }

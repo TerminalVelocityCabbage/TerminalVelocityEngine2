@@ -2,7 +2,6 @@ package com.terminalvelocitycabbage.engine.client.renderer.model.formats;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlFormat;
-import com.github.zafarkhaja.semver.Version;
 import com.terminalvelocitycabbage.engine.client.ClientBase;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.filesystem.GameFileSystem;
@@ -38,12 +37,14 @@ public record TVAnimation(
     public static TVAnimation configOf(Config config) {
 
         //Load metadata
-        TVAnimationMetadata metadata = TVAnimationMetadata.of(config.get("metadata"));
+        TVAnimationMetadata metadata = TVAnimationMetadata.of(config);
 
-        //Parse layers
+        //Parse layers, just the one called default without [layers]
         Map<String, TVAnimationLayer> layers = new HashMap<>();
         Config layersConfig = config.get("layers");
-        if (layersConfig != null) {
+        if (layersConfig == null) {
+            layers.put("default", TVAnimationLayer.of("default", 1, config.get("default")));
+        } else {
             for (Config.Entry entry : layersConfig.entrySet()) {
                 String layerName = entry.getKey();
                 float influence = ((Number) entry.getValue()).floatValue();
@@ -65,19 +66,13 @@ public record TVAnimation(
     }
 
     public record TVAnimationMetadata(
-            Version version,
-            String name,
             float duration, //The length of this animation in seconds
             boolean looping
     ) {
 
-        public static TVAnimationMetadata of(Config metadataConfig) {
-            return new TVAnimationMetadata(
-                    Version.valueOf(metadataConfig.get("version")),
-                    metadataConfig.get("name"),
-                    ((Number) metadataConfig.get("duration")).floatValue(),
-                    metadataConfig.get("looping")
-            );
+        public static TVAnimationMetadata of(Config config) {
+            if (!(config.get("duration") instanceof Number duration)) throw new IllegalArgumentException("duration is missing. It has to be how many seconds the animation takes");
+            return new TVAnimationMetadata(duration.floatValue(), config.getOrElse("looping", false));
         }
 
     }
@@ -138,9 +133,10 @@ public record TVAnimation(
             Vector3f value
     ) {
 
-        public static TVAnimationBoneTransformation of(Config frameConfig) {
-            List<Number> to = frameConfig.get("to");
-            List<String> interpolation = frameConfig.get("interpolation");
+        // [x, y, z], reached in a straight line, or { to, interpolation } for another way there
+        public static TVAnimationBoneTransformation of(Object frame) {
+            List<Number> to = frame instanceof Config config ? config.get("to") : (List<Number>) frame;
+            List<String> interpolation = frame instanceof Config config ? config.getOrElse("interpolation", List.of("both", "linear")) : List.of("both", "linear");
 
             Easing.Direction direction = Easing.Direction.fromString(interpolation.get(0));
             Easing.Function function = Easing.Function.fromString(interpolation.get(1));

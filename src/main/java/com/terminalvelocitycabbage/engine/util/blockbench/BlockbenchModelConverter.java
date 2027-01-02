@@ -2,14 +2,18 @@ package com.terminalvelocitycabbage.engine.util.blockbench;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.core.file.FileConfig;
-import com.electronwill.nightconfig.core.io.WritingMode;
 import com.electronwill.nightconfig.json.JsonFormat;
 import com.electronwill.nightconfig.toml.TomlFormat;
+import com.terminalvelocitycabbage.engine.client.renderer.model.formats.ModelCube;
 import com.terminalvelocitycabbage.engine.filesystem.selector.FileDialogs;
-import java.nio.file.Files;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public class BlockbenchModelConverter {
 
@@ -43,10 +47,10 @@ public class BlockbenchModelConverter {
             }
 
             System.out.println("Converting to TVE Model...");
-            Config tomlConfig = convertJsonToTveModel(jsonConfig, modelName);
-
-            if (tomlConfig.isEmpty()) {
-                System.out.println("Warning: Converted TOML config is empty. Check if the input JSON is a valid Bedrock geometry file.");
+            String model = LegibleToml.write(convertJsonToTveModel(jsonConfig), 2);
+            if (model.isEmpty()) {
+                System.out.println("Nothing to convert. Check if the input is a valid Bedrock geometry file.");
+                return;
             }
 
             Path defaultSavePath = inputPath.get().getParent().resolve(modelName + ".model.toml");
@@ -57,389 +61,135 @@ public class BlockbenchModelConverter {
             }
             System.out.println("Selected output file: " + outputPath.get());
 
-            try {
-                Files.createDirectories(outputPath.get().getParent());
-                
-                if (tomlConfig.isEmpty()) {
-                    System.out.println("Warning: tomlConfig is empty, nothing to save!");
-                }
-
-                System.out.println("Saving TVE model to TOML using TomlWriter...");
-                com.electronwill.nightconfig.toml.TomlWriter writer = TomlFormat.instance().createWriter();
-                // metadata and cube textures should be regular tables, variant textures should be inline
-                writer.setWriteTableInlinePredicate(c -> {
-                    // metadata should be a regular table (section)
-                    if (c.contains("model_version")) {
-                        return false;
-                    }
-                    // Everything else (textures) can be inline
-                    return true;
-                });
-                writer.write(tomlConfig, outputPath.get(), WritingMode.REPLACE);
-                
-                if (Files.exists(outputPath.get())) {
-                    System.out.println("Successfully saved TVE model to: " + outputPath.get());
-                    System.out.println("File size: " + Files.size(outputPath.get()) + " bytes");
-                } else {
-                    System.err.println("Failed to save TVE model: File does not exist after writing!");
-                }
-            } catch (Exception e) {
-                System.err.println("Failed to save TVE model: " + e.getMessage());
-                e.printStackTrace();
-            }
+            Files.writeString(outputPath.get(), model);
+            System.out.println("Saved TVE model to: " + outputPath.get());
         } catch (Exception e) {
             System.err.println("An error occurred during the conversion process:");
             e.printStackTrace();
         }
     }
 
-    static Config convertJsonToTveModel(Config json, String modelName) {
-        Config.setInsertionOrderPreserved(true);
-        Config toml = TomlFormat.instance().createConfig();
-
+    // A model file's table, whose texture is left to fill in. Bedrock's x axis points the other way, so its west faces are east ones here
+    static Config convertJsonToTveModel(Config json) {
+        Config toml = table();
         List<Config> geometries = json.get("minecraft:geometry");
-        if (geometries == null || geometries.isEmpty()) {
-            return toml;
+        if (geometries == null || geometries.isEmpty()) return toml;
+        Config geometry = geometries.getFirst(), description = geometry.get("description");
+        toml.set("texture", "missing:texture");
+        if (description != null && description.contains("texture_width") && description.contains("texture_height")) {
+            toml.set("texture_size", List.of(description.get("texture_width"), description.get("texture_height")));
         }
-
-        Config geo = geometries.get(0);
-        Config description = geo.get("description");
-        int width = 16;
-        int height = 16;
-        if (description != null) {
-            Number w = description.get("texture_width");
-            Number h = description.get("texture_height");
-            if (w != null) width = w.intValue();
-            if (h != null) height = h.intValue();
-        }
-
-        // Metadata
-        toml.set("metadata.model_version", "1.0.0");
-        toml.set("metadata.name", modelName);
-        Config layerInfo = Config.inMemory();
-        layerInfo.set("default", List.of(width, height));
-        toml.set("metadata.texture_layers", List.of(layerInfo));
-        toml.set("metadata.default_variant", "default");
-
-        List<Config> bonesJson = geo.get("bones");
-        Map<String, List<Double>> pivots = new HashMap<>();
-        if (bonesJson != null) {
-            for (Config b : bonesJson) {
-                pivots.put(b.get("name"), b.get("pivot"));
-            }
-        }
-
-        // Variant
-        Config variant = toml.createSubConfig();
-        variant.set("name", "default");
-        // parent (skip if default/missing, none for default variant)
-        List<String> boneNames = new ArrayList<>();
-        if (bonesJson != null) {
-            for (Config b : bonesJson) {
-                boneNames.add(b.get("name"));
-            }
-        }
-        variant.set("bones", boneNames);
-        // exclude_bones (skip if empty)
-        Config textures = variant.createSubConfig();
-        textures.set("default", "MISSING");
-        variant.set("textures", textures);
-        toml.set("variant", List.of(variant));
-
-        System.out.println("Processing model: " + modelName);
-
-        // Bones, Cubes, and Anchors (locators)
-        List<Config> tomlBones = new ArrayList<>();
-        List<Config> tomlCubes = new ArrayList<>();
-        List<Config> tomlAnchors = new ArrayList<>();
-
-        if (bonesJson != null) {
-            for (Config boneJson : bonesJson) {
-                String boneName = boneJson.get("name");
-                String boneParent = boneJson.get("parent");
-
-                // Bone
-                Config tomlBone = Config.inMemory();
-                tomlBone.set("name", boneName);
-                if (boneParent != null && !boneParent.equals("root")) {
-                    tomlBone.set("parent", boneParent);
-                }
-
-                List<Number> pivot = boneJson.get("pivot");
-                if (pivot == null) pivot = List.of(0, 0, 0);
-                List<Number> parentPivot = boneParent != null ? (List<Number>) (Object) pivots.get(boneParent) : List.of(0, 0, 0);
-                if (parentPivot == null) parentPivot = List.of(0, 0, 0);
-
-                List<Float> position = List.of(
-                        pivot.get(0).floatValue() - parentPivot.get(0).floatValue(),
-                        pivot.get(1).floatValue() - parentPivot.get(1).floatValue(),
-                        pivot.get(2).floatValue() - parentPivot.get(2).floatValue()
-                );
-                
-                List<Number> rotation = boneJson.get("rotation");
-
-                // Order for Bone: name, parent, offset, position, rotation
-                // Note: current code sets offset as [0,0,0] which is default.
-                // We'll only set position and rotation if they are non-default.
-                // Actually, TVModelBone.of expects them if they are there, but we want to omit them if default.
-                
-                // offset is always 0,0,0 for bones converted from BB pivot-based bones (since pivot IS the origin)
-                // Wait, BB pivot is where it rotates. In TVE, bone position is relative to parent pivot.
-                
-                if (!isDefaultVector(position)) {
-                    tomlBone.set("position", position);
-                }
-                
-                if (rotation != null && !isDefaultVector(rotation)) {
-                    List<Float> fixedRotation = List.of(
-                            -rotation.get(0).floatValue(),
-                            rotation.get(1).floatValue(),
-                            -rotation.get(2).floatValue()
-                    );
-                    tomlBone.set("rotation", fixedRotation);
-                }
-                
-                tomlBones.add(tomlBone);
-
-                // Cubes in this bone
-                List<Config> cubesJson = boneJson.get("cubes");
-                float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
-                float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
-                boolean hasCubes = false;
-
-                if (cubesJson != null) {
-                    int cubeIndex = 0;
-                    for (Config cubeJson : cubesJson) {
-                        hasCubes = true;
-                        Config tomlCube = Config.inMemory();
-                        tomlCube.set("name", boneName + "_cube_" + cubeIndex++);
-                        tomlCube.set("parent", boneName);
-                        
-                        List<Number> size = cubeJson.get("size");
-                        if (size == null) size = List.of(0, 0, 0);
-
-                        List<Number> cubeOrigin = cubeJson.get("origin");
-                        if (cubeOrigin == null) cubeOrigin = List.of(0, 0, 0);
-                        float cox = cubeOrigin.get(0).floatValue() - pivot.get(0).floatValue();
-                        float coy = cubeOrigin.get(1).floatValue() - pivot.get(1).floatValue();
-                        float coz = cubeOrigin.get(2).floatValue() - pivot.get(2).floatValue();
-                        float csx = size.get(0).floatValue();
-                        float csy = size.get(1).floatValue();
-                        float csz = size.get(2).floatValue();
-
-                        minX = Math.min(minX, cox);
-                        minY = Math.min(minY, coy);
-                        minZ = Math.min(minZ, coz);
-                        maxX = Math.max(maxX, cox + csx);
-                        maxY = Math.max(maxY, coy + csy);
-                        maxZ = Math.max(maxZ, coz + csz);
-
-                        List<Integer> roundedSize = new ArrayList<>(3);
-                        List<Float> growAdjustment = new ArrayList<>(3);
-                        for (Number n : size) {
-                            float val = n.floatValue();
-                            int rounded = (int) Math.ceil(val);
-                            roundedSize.add(rounded);
-                            growAdjustment.add((val - rounded) / 2.0f);
-                        }
-
-                        if (!isDefaultVector(roundedSize)) {
-                            tomlCube.set("size", roundedSize);
-                        }
-
-                        Object inflate = cubeJson.get("inflate");
-                        List<Float> grow = new ArrayList<>(3);
-                        if (inflate instanceof Number) {
-                            float f = ((Number) inflate).floatValue();
-                            grow.add(f + growAdjustment.get(0));
-                            grow.add(f + growAdjustment.get(1));
-                            grow.add(f + growAdjustment.get(2));
-                        } else if (inflate instanceof List) {
-                            List<Number> inflateList = (List<Number>) inflate;
-                            grow.add(inflateList.get(0).floatValue() + growAdjustment.get(0));
-                            grow.add(inflateList.get(1).floatValue() + growAdjustment.get(1));
-                            grow.add(inflateList.get(2).floatValue() + growAdjustment.get(2));
-                        } else {
-                            grow.addAll(growAdjustment);
-                        }
-
-                        if (!isDefaultVector(grow)) {
-                            tomlCube.set("grow", grow);
-                        }
-
-                        List<Number> origin = cubeJson.get("origin");
-                        if (origin == null) origin = List.of(0, 0, 0);
-                        List<Number> cubePivot = cubeJson.get("pivot");
-                        if (cubePivot == null) cubePivot = pivot;
-                        
-                        // position = cubePivot - bonePivot
-                        List<Float> cubePos = List.of(
-                                cubePivot.get(0).floatValue() - pivot.get(0).floatValue(),
-                                cubePivot.get(1).floatValue() - pivot.get(1).floatValue(),
-                                cubePivot.get(2).floatValue() - pivot.get(2).floatValue()
-                        );
-                        if (!isDefaultVector(cubePos)) {
-                            tomlCube.set("position", cubePos);
-                        }
-                        
-                        // offset = origin - cubePivot
-                        List<Float> cubeOffset = List.of(
-                                origin.get(0).floatValue() - cubePivot.get(0).floatValue() + growAdjustment.get(0),
-                                origin.get(1).floatValue() - cubePivot.get(1).floatValue() + growAdjustment.get(1),
-                                origin.get(2).floatValue() - cubePivot.get(2).floatValue() + growAdjustment.get(2)
-                        );
-                        if (!isDefaultVector(cubeOffset)) {
-                            tomlCube.set("offset", cubeOffset);
-                        }
-
-                        List<Number> cubeRotation = cubeJson.get("rotation");
-                        if (cubeRotation != null && !isDefaultVector(cubeRotation)) {
-                            List<Float> fixedCubeRotation = List.of(
-                                    -cubeRotation.get(0).floatValue(),
-                                    cubeRotation.get(1).floatValue(),
-                                    -cubeRotation.get(2).floatValue()
-                            );
-                            tomlCube.set("rotation", fixedCubeRotation);
-                        }
-
-                        // Textures
-                        Config tomlTextures = tomlCube.createSubConfig();
-                        tomlTextures.set("layer", "default");
-                        
-                        Object uvObj = cubeJson.get("uv");
-                        if (uvObj instanceof List) {
-                            // Box UV
-                            List<Number> uv = (List<Number>) uvObj;
-                            float u = uv.get(0).floatValue();
-                            float v = uv.get(1).floatValue();
-                            float sx = roundedSize.get(0).floatValue();
-                            float sy = roundedSize.get(1).floatValue();
-                            float sz = roundedSize.get(2).floatValue();
-                            
-                            // West (+X, px)
-                            tomlTextures.set("px_uv", List.of((int)u, (int)(v + sz), (int)(u + sz), (int)(v + sz + sy)));
-                            // East (-X, nx)
-                            tomlTextures.set("nx_uv", List.of((int)(u + sz + sx), (int)(v + sz), (int)(u + 2*sz + sx), (int)(v + sz + sy)));
-                            // Up (py)
-                            tomlTextures.set("py_uv", List.of((int)(u + sz + sx), (int)(v + sz), (int)(u + sz), (int)v));
-                            // Down (ny)
-                            tomlTextures.set("ny_uv", List.of((int)(u + sz + sx), (int)v, (int)(u + sz + 2*sx), (int)(v + sz)));
-                            // South (pz)
-                            tomlTextures.set("pz_uv", List.of((int)(u + 2*sz + sx), (int)(v + sz), (int)(u + 2*sz + 2*sx), (int)(v + sz + sy)));
-                            // North (nz)
-                            tomlTextures.set("nz_uv", List.of((int)(u + sz), (int)(v + sz), (int)(u + sz + sx), (int)(v + sz + sy)));
-                        } else if (uvObj instanceof Config) {
-                            // Per-Face UV
-                            Config uvMap = (Config) uvObj;
-                            tomlTextures.set("px_uv", getFaceUv(uvMap, "west", true, false));
-                            tomlTextures.set("nx_uv", getFaceUv(uvMap, "east", true, false));
-                            tomlTextures.set("py_uv", getFaceUv(uvMap, "up", false, true));
-                            tomlTextures.set("ny_uv", getFaceUv(uvMap, "down", false, true));
-                            // The X axis is mirrored between Bedrock and TVE, so every face's U is flipped (not just the X faces)
-                            tomlTextures.set("pz_uv", getFaceUv(uvMap, "south", true, false));
-                            tomlTextures.set("nz_uv", getFaceUv(uvMap, "north", true, false));
-                        }
-                        
-                        tomlCube.set("textures", tomlTextures);
-                        tomlCubes.add(tomlCube);
-                    }
-                }
-                
-                if (hasCubes) {
-                    tomlBone.set("size", List.of(maxX - minX, maxY - minY, maxZ - minZ));
-                }
-
-                // Locators as Anchors
-                Config locators = boneJson.get("locators");
-                if (locators != null) {
-                    for (Config.Entry entry : locators.entrySet()) {
-                        Config tomlAnchor = Config.inMemory();
-                        tomlAnchor.set("name", entry.getKey());
-                        tomlAnchor.set("parent", boneName);
-                        
-                        Object locVal = entry.getValue();
-                        if (locVal instanceof Config) {
-                            Config locConfig = (Config) locVal;
-                            List<Number> locOffset = locConfig.get("offset"); // BB offset is position?
-                            if (locOffset != null && !isDefaultVector(locOffset)) {
-                                List<Float> locOffsetF = List.of(locOffset.get(0).floatValue(), locOffset.get(1).floatValue(), locOffset.get(2).floatValue());
-                                tomlAnchor.set("position", locOffsetF);
-                            }
-                            List<Number> locRot = locConfig.get("rotation");
-                            if (locRot != null && !isDefaultVector(locRot)) {
-                                List<Float> locRotF = List.of(-locRot.get(0).floatValue(), locRot.get(1).floatValue(), -locRot.get(2).floatValue());
-                                tomlAnchor.set("rotation", locRotF);
-                            }
-                        } else if (locVal instanceof List) {
-                            List<Number> locOffset = (List<Number>) locVal;
-                            if (!isDefaultVector(locOffset)) {
-                                List<Float> locOffsetF = List.of(locOffset.get(0).floatValue(), locOffset.get(1).floatValue(), locOffset.get(2).floatValue());
-                                tomlAnchor.set("position", locOffsetF);
-                            }
-                        }
-                        tomlAnchors.add(tomlAnchor);
-                    }
-                }
-            }
-        }
-
-        toml.set("bone", tomlBones);
-        toml.set("cube", tomlCubes);
-        if (!tomlAnchors.isEmpty()) {
-            toml.set("anchor", tomlAnchors);
-        }
-
-        System.out.println("Conversion complete: " + tomlBones.size() + " bones, " + tomlCubes.size() + " cubes, " + tomlAnchors.size() + " anchors.");
-
+        List<Config> bones = geometry.getOrElse("bones", List.of());
+        Map<String, float[]> pivots = new HashMap<>();
+        for (Config bone : bones) pivots.put(bone.get("name"), vector(bone, "pivot", new float[3]));
+        for (Config bone : bones) toml.set(List.of("bone", bone.get("name")), convertBone(bone, pivots));
+        System.out.println("Converted " + bones.size() + " bones");
         return toml;
     }
 
-    private static boolean isDefaultVector(List<? extends Number> vec) {
-        if (vec == null) return true;
-        for (Number n : vec) {
-            if (n.floatValue() != 0.0f) return false;
+    private static Config convertBone(Config json, Map<String, float[]> pivots) {
+        Config bone = table();
+        String parent = json.get("parent");
+        if (pivots.containsKey(parent)) bone.set("parent", parent);
+        float[] pivot = pivots.get(json.<String>get("name"));
+        set(bone, "position", minus(pivot, pivots.getOrDefault(parent, new float[3]))); // Bedrock has every position from the model's origin
+        set(bone, "rotation", rotation(json));
+        if (json.get("locators") instanceof Config locators && !locators.isEmpty()) {
+            Config anchors = table();
+            for (Config.Entry locator : locators.entrySet()) {
+                boolean turned = locator.getValue() instanceof Config table && !isZero(rotation(table));
+                Object position = list(locator.getValue() instanceof Config table ? vector(table, "offset", new float[3]) : vector(locators, locator.getKey(), new float[3]));
+                if (turned) {
+                    Config anchor = table();
+                    anchor.set("position", position);
+                    anchor.set("rotation", list(rotation(locator.getValue())));
+                    position = anchor;
+                }
+                anchors.set(List.of(locator.getKey()), position);
+            }
+            bone.set("anchors", anchors);
         }
-        return true;
+        List<Config> cubes = json.getOrElse("cubes", List.of());
+        if (!cubes.isEmpty()) bone.set("cube", cubes.stream().map(cube -> convertCube(cube, pivot)).toList());
+        return bone;
     }
 
-    private static List<Integer> getFaceUv(Config uvMap, String faceName, boolean flipHorizontal, boolean flipVertical) {
-        Config face = uvMap.get(faceName);
-        if (face == null) return List.of(0, 0, 0, 0);
-        List<Number> uv = face.get("uv");
-        List<Number> uvSize = face.get("uv_size");
-        if (uv == null || uv.size() < 2) return List.of(0, 0, 0, 0);
-        
-        int u1 = uv.get(0).intValue();
-        int v1 = uv.get(1).intValue();
-        int u2 = u1;
-        int v2 = v1;
-        
-        if (uvSize != null && uvSize.size() >= 2) {
-            u2 += uvSize.get(0).intValue();
-            v2 += uvSize.get(1).intValue();
-        } else if (uv.size() >= 4) {
-            u2 = uv.get(2).intValue();
-            v2 = uv.get(3).intValue();
-        }
+    private static Config convertCube(Config json, float[] bonePivot) {
+        Config cube = table();
+        float[] from = minus(vector(json, "origin", new float[3]), bonePivot), size = vector(json, "size", new float[3]);
+        cube.set("from", list(from));
+        cube.set("to", list(new float[] {from[0] + size[0], from[1] + size[1], from[2] + size[2]}));
+        if (json.get("inflate") instanceof Number inflate && inflate.floatValue() != 0) cube.set("grow", inflate);
+        else set(cube, "grow", vector(json, "inflate", new float[3]));
+        float[] rotation = rotation(json);
+        set(cube, "rotation", rotation);
+        if (!isZero(rotation)) cube.set("pivot", list(minus(vector(json, "pivot", bonePivot), bonePivot)));
 
-        if (flipHorizontal) {
-            int temp = u1;
-            u1 = u2;
-            u2 = temp;
+        int x = ModelCube.pixels(size[0]), y = ModelCube.pixels(size[1]), z = ModelCube.pixels(size[2]);
+        if (json.get("uv") instanceof List<?> corner) {
+            // Bedrock's layout of a box, whose front is to the north and whose top is seen from behind
+            int u = ((Number) corner.get(0)).intValue(), v = ((Number) corner.get(1)).intValue();
+            if (y * z != 0) cube.set("east", List.of(u, v + z));
+            if (y * z != 0) cube.set("west", List.of(u + z + x, v + z));
+            if (x * z != 0) cube.set("top", List.of(u + z + x, v + z, u + z, v));
+            if (x * z != 0) cube.set("bottom", List.of(u + z + x, v));
+            if (x * y != 0) cube.set("south", List.of(u + 2 * z + x, v + z));
+            if (x * y != 0) cube.set("north", List.of(u + z, v + z));
+        } else if (json.get("uv") instanceof Config faces) {
+            if (y * z != 0) cube.set("east", convertFace(faces.get("west"), true));
+            if (y * z != 0) cube.set("west", convertFace(faces.get("east"), true));
+            if (x * z != 0) cube.set("top", convertFace(faces.get("up"), false));
+            if (x * z != 0) cube.set("bottom", convertFace(faces.get("down"), false));
+            if (x * y != 0) cube.set("south", convertFace(faces.get("south"), true));
+            if (x * y != 0) cube.set("north", convertFace(faces.get("north"), true));
         }
+        return cube;
+    }
 
-        if (flipVertical) {
-            int temp = v1;
-            v1 = v2;
-            v2 = temp;
-        }
+    // The sides are mirrored with the x axis, the top and bottom front to back. False for a face that isn't drawn
+    private static Object convertFace(Config face, boolean side) {
+        List<Number> corner = face == null ? null : face.get("uv");
+        if (corner == null || corner.size() < 2) return false;
+        List<Number> size = face.getOrElse("uv_size", List.of());
+        int u1 = corner.get(0).intValue(), v1 = corner.get(1).intValue();
+        int u2 = size.size() >= 2 ? u1 + size.get(0).intValue() : corner.size() >= 4 ? corner.get(2).intValue() : u1;
+        int v2 = size.size() >= 2 ? v1 + size.get(1).intValue() : corner.size() >= 4 ? corner.get(3).intValue() : v1;
+        var uv = side ? List.of(u2, v1, u1, v2) : List.of(u1, v2, u2, v1);
+        if (!(face.get("rotation") instanceof Number turn) || turn.intValue() == 0) return uv;
+        Config turned = table();
+        turned.set("uv", uv);
+        turned.set("rotate", Math.floorMod(turn.intValue(), 360));
+        return turned;
+    }
 
-        Object rotObj = face.get("rotation");
-        int rotation = (rotObj instanceof Number) ? ((Number) rotObj).intValue() : 0;
-        if (rotation != 0) {
-            return List.of(u1, v1, u2, v2, rotation);
-        }
-        
-        return List.of(u1, v1, u2, v2);
+    // Turned the other way around the axes the mirrored x axis is part of
+    private static float[] rotation(Config json) {
+        float[] rotation = vector(json, "rotation", new float[3]);
+        return new float[] {-rotation[0], rotation[1], -rotation[2]};
+    }
+
+    private static float[] vector(Config json, String key, float[] fallback) {
+        if (!(json.get(List.of(key)) instanceof List<?> list) || list.size() < 3) return fallback;
+        return new float[] {((Number) list.get(0)).floatValue(), ((Number) list.get(1)).floatValue(), ((Number) list.get(2)).floatValue()};
+    }
+
+    private static float[] minus(float[] a, float[] b) {
+        return new float[] {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+    }
+
+    private static boolean isZero(float[] vector) {
+        return vector[0] == 0 && vector[1] == 0 && vector[2] == 0;
+    }
+
+    private static void set(Config table, String key, float[] vector) {
+        if (!isZero(vector)) table.set(key, list(vector));
+    }
+
+    private static List<Float> list(float[] vector) {
+        return List.of(vector[0], vector[1], vector[2]);
+    }
+
+    private static Config table() {
+        return TomlFormat.newConfig(LinkedHashMap::new);
     }
 }
