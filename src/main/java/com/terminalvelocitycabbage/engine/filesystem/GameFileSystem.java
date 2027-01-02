@@ -1,11 +1,12 @@
 package com.terminalvelocitycabbage.engine.filesystem;
 
+import com.terminalvelocitycabbage.engine.content.FileTemplates;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.filesystem.resources.OverrideRule;
 import com.terminalvelocitycabbage.engine.filesystem.resources.Resource;
+import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceLocation;
 import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceSource;
-import com.terminalvelocitycabbage.engine.filesystem.resources.ResourceCategory;
 import com.terminalvelocitycabbage.engine.registry.Identifier;
 import com.terminalvelocitycabbage.engine.registry.Registry;
 import com.terminalvelocitycabbage.engine.registry.RegistryPair;
@@ -37,6 +38,8 @@ public class GameFileSystem {
     final Map<ResourceCategory, Map<Identifier, Resource>> fileSystemContents;
     final Map<ResourceCategory, OverrideRule> overrideRules;
     final Map<Identifier, Map<Identifier, Resource>> copies; //Resources that were added to, by the source of each copy
+    private FileTemplates fileTemplates; //Null for none
+    private String mainNamespace; //The game's own, or null
 
     public GameFileSystem() {
         this.sourceRegistry = new Registry<>();
@@ -70,6 +73,31 @@ public class GameFileSystem {
      */
     public void setOverrideRule(ResourceCategory resourceCategory, OverrideRule rule) {
         overrideRules.put(resourceCategory, rule);
+    }
+
+    /**
+     * Has content files that are templates read as what they make, before any are read
+     */
+    public void setFileTemplates(FileTemplates templates) {
+        fileTemplates = templates;
+    }
+
+    /**
+     * @return what makes files out of templates, or null if there are none
+     */
+    public FileTemplates getFileTemplates() {
+        return fileTemplates;
+    }
+
+    /**
+     * Sets the game's own namespace, whose content files are read before those of mods
+     */
+    public void setMainNamespace(String namespace) {
+        mainNamespace = namespace;
+    }
+
+    public String getMainNamespace() {
+        return mainNamespace;
     }
 
     /**

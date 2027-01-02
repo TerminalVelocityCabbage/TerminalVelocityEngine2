@@ -25,6 +25,8 @@ public record ResourceCategory(String name, String plural) {
     public static final ResourceCategory LOCALIZATION = new ResourceCategory("localization");
     public static final ResourceCategory PROPERTIES = new ResourceCategory("property", "properties");
     public static final ResourceCategory ENTITY = new ResourceCategory("entity", "entities");
+    public static final ResourceCategory ENTITY_TEMPLATE = new ResourceCategory("entity_template");
+    public static final ResourceCategory TAG = new ResourceCategory("tag");
     public static final ResourceCategory ROUTINE = new ResourceCategory("routine");
     public static final ResourceCategory SCENE = new ResourceCategory("scene");
 
@@ -45,6 +47,8 @@ public record ResourceCategory(String name, String plural) {
         register(registry, namespace, LOCALIZATION);
         register(registry, namespace, PROPERTIES);
         register(registry, namespace, ENTITY);
+        register(registry, namespace, ENTITY_TEMPLATE);
+        register(registry, namespace, TAG);
         register(registry, namespace, ROUTINE);
         register(registry, namespace, SCENE);
     }

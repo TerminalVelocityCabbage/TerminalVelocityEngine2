@@ -1,8 +1,9 @@
 package com.terminalvelocitycabbage.templates.events;
 
 import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import com.terminalvelocitycabbage.engine.TerminalVelocityEngine;
+import com.terminalvelocitycabbage.engine.content.EntityTemplates;
+import com.terminalvelocitycabbage.engine.content.TomlFile;
 import com.terminalvelocitycabbage.engine.debug.Log;
 import com.terminalvelocitycabbage.engine.ecs.Component;
 import com.terminalvelocitycabbage.engine.ecs.Manager;
@@ -55,7 +56,7 @@ public class EntityTemplateRegistrationEvent extends Event {
             return null;
         }
 
-        return TomlFormat.instance().createParser().parse(resource.asString());
+        return EntityTemplates.resolve(fileSystem, fileResource, TomlFile.read(resource.asString()));
     }
 
     /**

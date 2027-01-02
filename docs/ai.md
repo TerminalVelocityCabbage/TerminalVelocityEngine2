@@ -61,3 +61,40 @@ Supplier<Brain> rabbit = () -> Brain.builder()
 
 `Brain.debugInfo()` summarizes a brain for debugging: its activity, each sensor and when it next scans, each memory with its time
 left, and the running behaviors.
+
+## Brains from files
+
+A `BrainReader` (`templates.ai`) makes brains from TOML, so that they can be put together without Java:
+
+```toml
+sensors = [{ type = "mymod:nearby_players", radius = 12 }]
+core = "mymod:walk"
+idle = [
+    { type = "mymod:flee", when = { hungry = false } },
+    { type = "mymod:rest", ticks = [40, 100], cooldown = 200 },
+]
+
+[[activity]]
+name = "mymod:eat"
+needs = "mymod:food"
+behaviors = "mymod:eat"
+```
+
+The engine has no types of its own to name in files. A game registers those it wants, the engine's ready-made behaviors too, under its
+own namespace, in `BehaviorTypeRegistrationEvent`, `SensorTypeRegistrationEvent` and `ConditionTypeRegistrationEvent`. Each reads its
+own settings, and gets the reader for the memories, conditions and other behaviors they name:
+
+```java
+event.register(new Identifier("mymod", "behavior_type", "rest"), (line, brains) -> new Idle());
+event.register(new Identifier("mymod", "behavior_type", "first"), (line, brains) -> new FirstApplicable(brains.behaviors(line, "of")));
+```
+
+The game publishes these events with registers of its own, then reads a new brain for each entity:
+
+```java
+var reader = new BrainReader("mymod", sensorTypes, behaviorTypes, conditionTypes, memoryTypes);
+Supplier<Brain> rabbit = () -> reader.read(new Table(config, "at the top"));
+```
+
+- Every behavior also takes `ticks`, `cooldown` (a number, or `[min, max]`), `when`, `unless` and `clears` (memories it forgets when it stops).
+- All conditions in `when` have to hold. In a list of tables, those of any one table do. A condition of the reader's namespace is named without it.
